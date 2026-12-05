@@ -1,0 +1,251 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Config",
+  "type": "object",
+  "properties": {
+    "defaults": {
+      "description": "Templates of sessions that set none of their own.",
+      "$ref": "#/$defs/SessionDefaults"
+    },
+    "dir_length": {
+      "description": "Trailing path components joined into the name of a directory session.",
+      "type": "integer",
+      "format": "uint",
+      "default": 2,
+      "minimum": 1
+    },
+    "exclude": {
+      "description": "Directories whose zoxide subdirectories are not listed.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "include": {
+      "description": "Directories whose zoxide subdirectories are listed; all are when empty.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "string"
+      }
+    },
+    "session": {
+      "description": "Configured sessions, `[[session]]` tables.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SessionConfig"
+      }
+    },
+    "sort_order": {
+      "description": "The order of the list's groups of sources: `running`, `config` and `zoxide`; an array of\nsources merges them into one group, ordered by zoxide rank.",
+      "$ref": "#/$defs/SortOrder"
+    },
+    "wildcard": {
+      "description": "Templates and windows of directories without a `[[session]]`, by the first pattern they match.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WildcardConfig"
+      }
+    },
+    "windows": {
+      "description": "Extra tabs, by the key sessions list in `windows`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/WindowConfig"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "SessionConfig": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Overrides `defaults.command`; blank runs nothing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "description": "Shown in the picker and given to the Rex session.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The session's directory; `~` is the home directory.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Overrides `defaults.preview`; blank shows a directory listing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windows": {
+          "description": "Keys of `[windows.*]` opened as extra tabs.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "path"
+      ]
+    },
+    "SessionDefaults": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Typed into the first tab of a new session.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview": {
+          "description": "Run to preview a session that isn't running.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "SortGroup": {
+      "description": "One source, or several merged into one group ordered by zoxide rank.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SortSource"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SortSource"
+          }
+        }
+      ]
+    },
+    "SortOrder": {
+      "description": "The order of the list's groups; sources it leaves out follow in the default order, `running`,\n`config`, `zoxide`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/SortGroup"
+      }
+    },
+    "SortSource": {
+      "description": "Where sessions come from, for ordering the list.",
+      "oneOf": [
+        {
+          "description": "Sessions running in Rex, configured or not.",
+          "type": "string",
+          "const": "running"
+        },
+        {
+          "description": "`[[session]]`s that aren't running.",
+          "type": "string",
+          "const": "config"
+        },
+        {
+          "description": "zoxide directories without a session.",
+          "type": "string",
+          "const": "zoxide"
+        }
+      ]
+    },
+    "Template": {
+      "description": "A shell command with `{path}` and `{name}` placeholders.",
+      "type": "string"
+    },
+    "WildcardConfig": {
+      "description": "A `[[wildcard]]`: the templates and windows of the directories matching `pattern`.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Overrides `defaults.command`; blank runs nothing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pattern": {
+          "description": "A glob over directories: `*` matches within one path component and `**` across any number;\na leading `~` is the home directory.",
+          "type": "string"
+        },
+        "preview": {
+          "description": "Overrides `defaults.preview`; blank shows a directory listing.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "windows": {
+          "description": "Keys of `[windows.*]` opened as extra tabs.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "pattern"
+      ]
+    },
+    "WindowConfig": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "Typed into the tab.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Template"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "path": {
+          "description": "Defaults to the session's path.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

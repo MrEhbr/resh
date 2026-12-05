@@ -1,0 +1,55 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# vim: set ts=2 sw=2 tw=0 fo=cnqoj
+
+version: 2
+
+before:
+  hooks: []
+
+builds:
+  - builder: rust
+    flags:
+      - --release
+      - -p={{ .ProjectName }}
+    targets:
+      - x86_64-unknown-linux-musl
+      - aarch64-unknown-linux-musl
+      - aarch64-apple-darwin
+
+archives:
+  - formats: [tar.gz]
+    # OS and Arch match uname output
+    name_template: >-
+      {{ .ProjectName }}_
+      {{- title .Os }}_
+      {{- if eq .Arch "amd64" }}x86_64
+      {{- else if eq .Arch "386" }}i386
+      {{- else }}{{ .Arch }}{{ end }}
+
+checksum:
+  split: true
+changelog:
+  disable: false
+
+nix:
+  - name: resh
+    repository:
+      owner: MrEhbr
+      name: nur-packages
+      token: "{{ .Env.NUR_TOKEN }}"
+    homepage: https://github.com/MrEhbr/resh
+    description: Session picker for the Rex terminal
+    license: mit
+    main_program: resh
+    install: |
+      mkdir -p $out/bin
+      cp -v ./resh $out/bin/resh
+      installShellCompletion --cmd resh \
+        --bash <(COMPLETE=bash $out/bin/resh) \
+        --fish <(COMPLETE=fish $out/bin/resh) \
+        --zsh <(COMPLETE=zsh $out/bin/resh)
+
+release:
+  draft: false
+  prerelease: auto
+  mode: replace

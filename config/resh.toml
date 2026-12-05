@@ -1,0 +1,44 @@
+#:schema https://raw.githubusercontent.com/MrEhbr/resh/main/config/resh.schema.json
+# Copy to ~/.config/resh/resh.toml
+
+# Trailing path components in the name of a zoxide or directory session.
+dir_length = 2
+
+# When set, only zoxide directories under these are listed.
+# include = ["~/Projects", "~/Work"]
+# Zoxide directories under these are not listed; temporary directories never are.
+# exclude = ["~/Library", "/nix/store"]
+
+# Groups of the list, in order: `running`, `config`, `zoxide`. An array merges sources into one
+# group ordered by zoxide rank, a path zoxide doesn't know last; sources left out follow, in this
+# default order. Sessions waiting on you come first in their group.
+# sort_order = ["running", ["config", "zoxide"]]
+
+[defaults]
+# Typed into the first tab of a new session. {path} and {name} are replaced.
+# command = "nvim"
+# Output previews a session that isn't running; a directory listing when unset.
+# preview = "eza -la --color=always {path}"
+
+[[session]]
+name = "base"
+path = "~"
+command = ""
+
+[[session]]
+name = "config/resh"
+path = "~/.config/resh"
+command = "nvim resh.toml"
+preview = "bat --color=always {path}/resh.toml"
+windows = ["git"]
+
+# Directories without a [[session]] matching `pattern` take these instead of [defaults],
+# field by field. `*` matches within one folder, `**` at any depth; the first match wins.
+# [[wildcard]]
+# pattern = "~/Work/*"
+# command = "make dev"
+# windows = ["git"]
+
+[windows.git]
+command = "lazygit"
+# path defaults to the session's path

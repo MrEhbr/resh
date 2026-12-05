@@ -1,0 +1,5 @@
+[default]
+# Commit hashes git-cliff writes into CHANGELOG.md
+extend-ignore-re = ["`[0-9a-f]{7,40}`", "\\[[0-9a-f]{7,40}\\]", "/commit/[0-9a-f]{40}"]
+
+[default.extend-words]
