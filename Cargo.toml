@@ -46,7 +46,7 @@ tracing-subscriber = { version = "0.3", default-features = false, features = ["e
 tui-input = { version = "0.15", default-features = false, features = ["ratatui-crossterm"] }
 tui-term = { version = "0.3", default-features = false, features = ["vt100"] }
 unicode-segmentation = { version = "1.13", default-features = false }
-unicode-truncate = { version = "2", default-features = false }
+unicode-truncate = { version = "3", default-features = false }
 unicode-width = { version = "0.2", default-features = false }
 vt100 = "0.16"
 
