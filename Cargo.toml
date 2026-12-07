@@ -48,7 +48,7 @@ tui-term = { version = "0.3", default-features = false, features = ["vt100"] }
 unicode-segmentation = { version = "1.13", default-features = false }
 unicode-truncate = { version = "2", default-features = false }
 unicode-width = { version = "0.2", default-features = false }
-vt100 = "0.16"
+vt100 = "0.18"
 
 [dev-dependencies]
 assert_cmd = "2.2"
