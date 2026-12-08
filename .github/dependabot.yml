@@ -10,10 +10,17 @@ updates:
       prefix: chore
       include: scope
     groups:
-      patch-and-minor:
+      cargo:
+        patterns:
+          - "*"
+    ignore:
+      - dependency-name: vt100
         update-types:
-          - patch
-          - minor
+          - version-update:semver-major
+          - version-update:semver-minor
+      - dependency-name: unicode-truncate
+        update-types:
+          - version-update:semver-major
 
   - package-ecosystem: github-actions
     directory: /
