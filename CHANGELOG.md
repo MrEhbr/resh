@@ -3,6 +3,19 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.2.2](https://github.com/MrEhbr/resh/compare/v0.2.1..v0.2.2) - 2026-12-08
+
+### Performance
+
+- **(tui)** run folder and command previews once per picker - ([ac3355f](https://github.com/MrEhbr/resh/commit/ac3355f5eb4ccba76d554bff4574a83d4456efa6)) `+87 / -26 across 8 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 1 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 1 commit(s) parsed as conventional.
+- Diff totals: +87 / -26 across 8 file change(s) (sum across commits, may double-count files touched in multiple commits).
+
 ## [0.2.1](https://github.com/MrEhbr/resh/compare/v0.2.0..v0.2.1) - 2026-12-08
 
 ### Miscellaneous Chores
