@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+use tracing::instrument;
 
 use super::Repo;
 
@@ -14,6 +15,7 @@ pub struct Folder {
 }
 
 impl Folder {
+    #[instrument(level = "debug", name = "folder.read", skip_all)]
     pub fn read(path: &Path) -> Result<Self> {
         let mut entries: Vec<(String, bool)> = std::fs::read_dir(path)
             .with_context(|| format!("Failed to read {}", path.display()))?

@@ -18,7 +18,7 @@ use gix::{
     status::{Item, UntrackedFiles},
     traverse::commit::simple::CommitTimeOrder,
 };
-use tracing::debug;
+use tracing::{debug, instrument};
 
 /// Length of one [`History::activity`] period: a twelfth of a year.
 pub const MONTH: Duration = Duration::from_secs(2_629_800);
@@ -76,6 +76,7 @@ pub struct History {
 
 impl Repo {
     /// The repository holding `dir`; `None` outside one, or when it can't be read.
+    #[instrument(level = "debug", name = "repo.read", skip_all)]
     pub fn read(dir: &Path) -> Option<Self> {
         let mut repo = gix::discover(dir).ok()?;
         repo.object_cache_size_if_unset(OBJECT_CACHE_BYTES);
@@ -117,6 +118,7 @@ impl Repo {
 
 impl LineChanges {
     /// Over `changes`, each a work-tree path and the path it had in `HEAD`.
+    #[instrument(level = "debug", name = "repo.changes", skip_all)]
     fn read(repo: &Repository, workdir: &Path, changes: &HashMap<BString, BString>) -> Result<Self> {
         let head = if repo.head()?.is_unborn() { None } else { Some(repo.head_tree()?) };
         let mut lines = Self::default();
@@ -152,6 +154,7 @@ impl LineChanges {
 
 impl History {
     /// From `tip`, stopping after `limit` commits; `now` is the time since the Unix epoch.
+    #[instrument(level = "debug", name = "repo.history", skip_all)]
     fn read(repo: &Repository, tip: ObjectId, now: Duration, limit: usize) -> Result<Self> {
         let mut history = Self { commits: 0, complete: true, activity: [0; 12] };
         let walk = repo.rev_walk([tip]).sorting(Sorting::ByCommitTime(CommitTimeOrder::NewestFirst));

@@ -16,6 +16,7 @@ use etcetera::BaseStrategy;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
+use tracing::{Span, field::Empty, instrument};
 
 pub use self::{
     pattern::Pattern,
@@ -78,8 +79,11 @@ impl Config {
     }
 
     /// `file` over the defaults; a missing `file` is an error only when `required`.
+    #[instrument(level = "debug", name = "config.load", skip_all, fields(file = %file.display(), found = Empty))]
     pub fn load(file: &Path, required: bool) -> Result<Self> {
-        let text = match Self::read(file)? {
+        let text = Self::read(file)?;
+        Span::current().record("found", text.is_some());
+        let text = match text {
             Some(text) => text,
             None if required => bail!("{} does not exist", file.display()),
             None => String::new(),

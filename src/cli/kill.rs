@@ -1,6 +1,7 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use clap_complete::engine::ArgValueCompleter;
+use tracing::instrument;
 
 use super::connect::complete_name;
 use crate::{config::Config, session::Sessions};
@@ -14,6 +15,7 @@ pub struct Args {
 
 /// Kills the running session `name`, or removes the zoxide directory `name` from zoxide, as ctrl-d
 /// does in the picker.
+#[instrument(name = "cmd.kill", skip_all)]
 pub fn run(config: &Config, args: Args) -> Result<()> {
     let sessions = Sessions::gather(config)?;
     let session = sessions.named(&args.name).with_context(|| format!("No session named `{}`", args.name))?;

@@ -13,6 +13,7 @@ use ratatui::{
     text::{Line, Span},
     widgets::{Block, Borders, Padding, Paragraph, Widget},
 };
+use tracing::{debug, field::Empty, instrument};
 
 use self::{callout::Callout, folder::FolderView, terminal::Terminal};
 use super::theme;
@@ -33,6 +34,7 @@ impl<'a> PreviewPane<'a> {
 }
 
 impl Widget for PreviewPane<'_> {
+    #[instrument(level = "debug", name = "preview", skip_all, fields(session = self.session.map(Session::name), kind = Empty))]
     fn render(self, area: Rect, buf: &mut Buffer) {
         let title = self.session.map_or(Line::default(), |session| {
             let dir = session.dir().map_or(String::new(), |dir| format!("  {}", dir.contract_home()));
@@ -51,11 +53,16 @@ impl Widget for PreviewPane<'_> {
         if let Some(callout) = callout {
             callout.render(callout_area, buf);
         }
-        match session.preview().run(size.width, size.height) {
+        let preview = session.preview();
+        tracing::Span::current().record("kind", <&str>::from(&preview));
+        match preview.run(size.width, size.height) {
             Ok(Content::Terminal(raw)) => Terminal::new(&raw, true).render(size, buf),
             Ok(Content::Output(raw)) => Terminal::new(&raw, false).render(size, buf),
             Ok(Content::Folder(folder)) => FolderView::new(&folder).render(size, buf),
-            Err(error) => Paragraph::new(format!("{error:#}")).style(theme::ERROR).render(size, buf),
+            Err(error) => {
+                debug!(error = %format!("{error:#}"), "preview failed");
+                Paragraph::new(format!("{error:#}")).style(theme::ERROR).render(size, buf);
+            },
         }
     }
 }

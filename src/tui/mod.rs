@@ -15,7 +15,7 @@ use std::io::{self, IsTerminal};
 
 use anyhow::{Context, Result, ensure};
 use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
-use tracing::warn;
+use tracing::{debug_span, info_span, warn};
 
 use self::{
     event::Event,
@@ -35,6 +35,7 @@ pub fn run(config: &Config) -> Result<()> {
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "The picker needs a terminal; `resh list` prints the entries as text"
     );
+    let mut startup = Some(info_span!("picker.startup").entered());
     let mut state = State::new(Sessions::gather(config)?);
     let result = ratatui::try_init().context("Failed to open the terminal").and_then(|mut terminal| {
         let mut event = Event::Resized;
@@ -57,7 +58,8 @@ pub fn run(config: &Config) -> Result<()> {
                 warn!(error = %format!("{error:#}"), "picker action failed");
                 state.status = Some(format!("{error:#}"));
             }
-            terminal.draw(|frame| ui::render(&mut state, frame))?;
+            debug_span!("picker.draw").in_scope(|| terminal.draw(|frame| ui::render(&mut state, frame)))?;
+            drop(startup.take());
             event = event::read().context("Failed to read the terminal")?;
         }
     });

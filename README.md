@@ -182,6 +182,10 @@ resh schema > ~/.config/resh/resh.schema.json   # then `#:schema ./resh.schema.j
 - resh logs to `~/.local/state/resh/resh.log` (`$XDG_STATE_HOME/resh/resh.log`
   when that is set). Add `-v` (repeatable) for more detail or `-q` for less;
   `RUST_LOG` overrides both.
+- Something slow: `-v` logs how long each step takes (listing sessions, opening one, the
+  picker's first frame); `-vv` also times each Rex and zoxide call, preview read and
+  picker frame. For the picker opened from Rex, add the flag to the binding:
+  `{ "resh", "-vv" }`.
 
 ## Development
 

@@ -7,14 +7,14 @@ pub(crate) mod fake;
 use std::{
     cell::RefCell,
     ffi::OsStr,
-    fmt, iter,
+    fmt, io, iter,
     path::{Path, PathBuf},
     process::Command,
     rc::Rc,
 };
 
 use anyhow::{Context, Result, ensure};
-use tracing::debug;
+use tracing::{debug, instrument, warn};
 
 /// Temporary directories, whose subdirectories are never listed.
 const TEMP_DIRS: [&str; 4] = ["/tmp", "/private/tmp", "/var/folders", "/private/var/folders"];
@@ -36,15 +36,18 @@ pub trait Zoxide: fmt::Debug {
 pub struct ZoxideCli;
 
 impl Zoxide for ZoxideCli {
+    #[instrument(level = "debug", name = "zoxide.query", skip_all)]
     fn ranked(&self) -> Result<Vec<PathBuf>> {
         let list = run(["query", "--list"])?;
         Ok(list.lines().filter(|line| !line.is_empty()).map(PathBuf::from).collect())
     }
 
+    #[instrument(level = "debug", name = "zoxide.add", skip_all)]
     fn add(&self, dir: &Path) -> Result<()> {
         run([OsStr::new("add"), dir.as_os_str()]).map(drop)
     }
 
+    #[instrument(level = "debug", name = "zoxide.remove", skip_all)]
     fn remove(&self, dirs: &[&Path]) -> Result<()> {
         run(iter::once(OsStr::new("remove")).chain(dirs.iter().map(|dir| dir.as_os_str()))).map(drop)
     }
@@ -85,7 +88,7 @@ pub fn dirs(include: &[PathBuf], exclude: &[PathBuf]) -> Vec<PathBuf> {
             .map(Path::to_path_buf)
             .collect(),
         Err(error) => {
-            debug!(?error, "zoxide unavailable");
+            report(&error, "zoxide unavailable");
             Vec::new()
         },
     }
@@ -102,6 +105,16 @@ pub fn remove(dir: &Path) -> Result<()> {
     let ranked = client.ranked()?;
     let listed: Vec<&Path> = ranked.iter().map(PathBuf::as_path).filter(|ranked| listed_as(ranked) == dir).collect();
     client.remove(&listed)
+}
+
+/// Logs `error` from zoxide as `message`: at debug when zoxide is not installed, else as a warning.
+pub fn report(error: &anyhow::Error, message: &str) {
+    let missing = error.root_cause().downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::NotFound);
+    if missing {
+        debug!(message, "zoxide is not installed");
+    } else {
+        warn!(error = %format!("{error:#}"), "{message}");
+    }
 }
 
 /// Runs `zoxide` with `args` and returns what it prints.

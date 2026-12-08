@@ -7,6 +7,7 @@ use std::{
 use anyhow::Result;
 use clap::{Parser, ValueEnum};
 use serde::Serialize;
+use tracing::instrument;
 
 use crate::{
     config::Config,
@@ -28,6 +29,7 @@ pub enum Format {
     Json,
 }
 
+#[instrument(name = "cmd.list", skip_all)]
 pub fn run(config: &Config, args: Args) -> Result<()> {
     let sessions = Sessions::gather(config)?;
     match write(&sessions, args.format, io::stdout().lock()) {

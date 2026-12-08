@@ -10,6 +10,7 @@ use ratatui::{
     layout::Rect,
     style::{Color, Style},
 };
+use tracing::instrument;
 use unicode_width::UnicodeWidthStr;
 
 use super::connect::complete_name;
@@ -27,6 +28,7 @@ pub struct Args {
 
 /// Prints the picker's preview of the session `name`: on a terminal styled, as wide as it and one
 /// row shorter; elsewhere as plain text, 80 by 24.
+#[instrument(name = "cmd.preview", skip_all)]
 pub fn run(config: &Config, args: Args) -> Result<()> {
     let sessions = Sessions::gather(config)?;
     let session = sessions.named(&args.name).with_context(|| format!("No session named `{}`", args.name))?;

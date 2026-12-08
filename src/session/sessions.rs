@@ -5,7 +5,7 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use tracing::debug;
+use tracing::{Span, field::Empty, instrument};
 
 use crate::{
     config::{Config, SessionDefaults, WildcardConfig},
@@ -33,10 +33,15 @@ pub struct Sessions {
 
 impl Sessions {
     /// Running Rex sessions merged with the configured sessions and zoxide directories.
+    #[instrument(name = "sessions.gather", skip_all, fields(entries = Empty, running = Empty))]
     pub fn gather(config: &Config) -> Result<Self> {
         let running = rex::sessions().context("Failed to list Rex sessions")?;
         let dirs = zoxide::dirs(&config.include, &config.exclude);
-        Ok(Self::merge(config, running, rex::current_session().as_ref(), dirs))
+        let sessions = Self::merge(config, running, rex::current_session().as_ref(), dirs);
+        let span = Span::current();
+        span.record("entries", sessions.entries.len());
+        span.record("running", sessions.entries.iter().filter(|e| e.running().is_some()).count());
+        Ok(sessions)
     }
 
     /// One per session: configured sessions join running ones of the same name, and each
@@ -115,14 +120,16 @@ impl Sessions {
 
     /// Switches Rex to `session`, creating it first when it is a spec, and records a zoxide visit
     /// to its directory.
+    #[instrument(name = "session.open", skip_all, fields(session = session.name(), id = Empty))]
     pub fn open(config: &Config, session: &Session) -> Result<()> {
         let id = match session {
             Session::Running(running) => running.id.clone(),
             Session::Spec(spec) => rex::create(&spec.new_session(&config.windows)?)?,
         };
+        Span::current().record("id", tracing::field::display(&id));
         rex::select(&id).context("Failed to switch session")?;
         if let Some(Err(error)) = session.dir().map(zoxide::add) {
-            debug!(?error, "zoxide visit not recorded");
+            zoxide::report(&error, "zoxide visit not recorded");
         }
         Ok(())
     }

@@ -16,7 +16,7 @@ use std::{
 };
 
 use serde::de::DeserializeOwned;
-use tracing::{debug, warn};
+use tracing::{info, instrument, trace, warn};
 
 use self::{
     api::{
@@ -130,7 +130,7 @@ impl Rex for RexCli {
         match call(&Resolve::new(TargetKind::Session, &block)) {
             Ok(resolved) => resolved.session_id(),
             Err(error) => {
-                debug!(%error, "current session unknown");
+                warn!(%error, block, "current session unknown");
                 None
             },
         }
@@ -138,7 +138,7 @@ impl Rex for RexCli {
 
     fn create(&self, plan: &NewSession) -> Result<SessionId> {
         let created = call(&CreateSession::from(plan))?;
-        debug!(name = %plan.name, id = %created.session_id, "session created");
+        info!(name = %plan.name, id = %created.session_id, tabs = plan.windows.len() + 1, "session created");
 
         if let [main, _, ..] = created.initial_windows.as_slice()
             && let Err(error) = call(&FocusWindow { session_id: &created.session_id, window_id: &main.window_id })
@@ -189,6 +189,7 @@ fn app() -> Result<ClientId> {
 }
 
 /// What the Lua `code` returns, from `rex do` reading it on stdin with no default target block.
+#[instrument(level = "debug", name = "rex.do", skip_all)]
 fn script<T: DeserializeOwned>(code: &str) -> Result<T> {
     const METHOD: &str = "do";
     let mut child = Command::new("rex")
@@ -209,10 +210,11 @@ fn script<T: DeserializeOwned>(code: &str) -> Result<T> {
 }
 
 /// The reply to `request` from `rex api call`.
+#[instrument(level = "debug", name = "rex.call", skip_all, fields(method = M::NAME))]
 fn call<M: Method>(request: &M) -> Result<M::Output> {
     let method = M::NAME;
     let args = serde_json::to_string(request).map_err(|source| RexError::Encode { method, source })?;
-    debug!(method, %args, "rex api call");
+    trace!(%args, "rex api call");
     let output = Command::new("rex")
         .args(["--timeout", M::TIMEOUT, "api", "call", method, &args])
         .output()

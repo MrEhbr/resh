@@ -8,6 +8,7 @@ mod repo;
 use std::{path::PathBuf, process::Command, time::Duration};
 
 use anyhow::{Context, Result};
+use strum::IntoStaticStr;
 
 pub use self::{
     folder::Folder,
@@ -17,7 +18,8 @@ use crate::rex::{self, BlockId, SessionId};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, IntoStaticStr)]
+#[strum(serialize_all = "lowercase")]
 pub enum Preview {
     /// A pane of a running session: `block`, else the focused one.
     Screen { session: SessionId, block: Option<BlockId> },

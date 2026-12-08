@@ -11,6 +11,7 @@ use std::{
 
 use anyhow::{Result, bail};
 use rustix::process::{Pid, Signal, kill_process_group};
+use tracing::instrument;
 
 /// Bytes of preview output kept; the rest is dropped.
 const MAX_OUTPUT: u64 = 1 << 20;
@@ -20,6 +21,7 @@ const READ_GRACE: Duration = Duration::from_millis(100);
 
 /// Stdout of `command`, at most [`MAX_OUTPUT`] bytes. After `timeout` it kills the process group and
 /// returns what it printed, marked as timed out, or fails if it printed nothing.
+#[instrument(level = "debug", name = "preview.command", skip_all)]
 pub(super) fn run(mut command: Command, timeout: Duration) -> Result<String> {
     let mut child =
         command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).process_group(0).spawn()?;

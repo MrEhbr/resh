@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use clap::{Parser, ValueHint};
+use tracing::{info, instrument};
 
 use super::connect;
 use crate::{
@@ -40,6 +41,7 @@ pub struct Args {
     pub connect: bool,
 }
 
+#[instrument(name = "cmd.add", skip_all)]
 pub fn run(config: &Config, file: &Path, args: Args) -> Result<()> {
     let dir = args.dir.as_deref().unwrap_or(Path::new("."));
     if args.create {
@@ -57,6 +59,7 @@ pub fn run(config: &Config, file: &Path, args: Args) -> Result<()> {
     };
 
     config.add_session(file, &session)?;
+    info!(name = %session.name, path = %session.path.display(), file = %file.display(), "session added to config");
     println!("Added {} ({}) to {}", session.name, session.path.contract_home(), file.display());
     if args.connect {
         let config = Config::load(file, true).context("Failed to reload the configuration")?;

@@ -3,6 +3,7 @@ use std::{ffi::OsStr, path::Path};
 use anyhow::{Context, Result};
 use clap::Parser;
 use clap_complete::engine::{ArgValueCompleter, CompletionCandidate, PathCompleter, ValueCompleter};
+use tracing::instrument;
 
 use crate::{
     config::Config,
@@ -19,6 +20,7 @@ pub struct Args {
     pub target: String,
 }
 
+#[instrument(name = "cmd.connect", skip_all)]
 pub fn run(config: &Config, args: Args) -> Result<()> {
     let sessions = Sessions::gather(config)?;
     match sessions.named(&args.target) {

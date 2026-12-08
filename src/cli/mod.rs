@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueHint};
 use clap_verbosity_flag::{Verbosity, WarnLevel};
+use tracing::{error, info};
 
 use crate::{config::Config, logging};
 
@@ -57,7 +58,8 @@ pub fn route(args: Args) -> Result<()> {
     let path = args.config.clone().unwrap_or_else(Config::default_path);
     let config = || Config::load(&path, args.config.is_some()).context("Failed to load configuration");
 
-    match args.command {
+    info!(version = env!("CARGO_PKG_VERSION"), command = ?args.command, "resh started");
+    let result = match args.command {
         None | Some(Command::Pick) => pick::run(&config()?),
         Some(Command::List(cmd_args)) => list::run(&config()?, cmd_args),
         Some(Command::Connect(cmd_args)) => connect::run(&config()?, cmd_args),
@@ -68,5 +70,9 @@ pub fn route(args: Args) -> Result<()> {
             println!("{}", Config::schema());
             Ok(())
         },
+    };
+    if let Err(error) = &result {
+        error!(error = %format!("{error:#}"), "command failed");
     }
+    result
 }

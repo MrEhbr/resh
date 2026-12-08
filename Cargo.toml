@@ -40,7 +40,7 @@ shlex = { version = "2", default-features = false, features = ["std"] }
 strum = { version = "0.28", default-features = false, features = ["derive"] }
 thiserror = { version = "2", default-features = false }
 toml_edit = { version = "0.25", default-features = false, features = ["parse", "display", "serde"] }
-tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing = { version = "0.1", default-features = false, features = ["attributes", "std"] }
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["env-filter", "fmt", "std"] }
 tui-input = { version = "0.15", default-features = false, features = ["ratatui-crossterm"] }

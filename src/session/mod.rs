@@ -10,6 +10,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use strum::Display;
+use tracing::instrument;
 
 pub use self::sessions::Sessions;
 use crate::{
@@ -96,6 +97,7 @@ pub enum Discard {
 }
 
 impl Discard {
+    #[instrument(name = "session.discard", skip_all, fields(discard = ?self))]
     pub fn run(&self) -> Result<()> {
         match self {
             Discard::Kill(id) => Ok(rex::kill(id)?),
