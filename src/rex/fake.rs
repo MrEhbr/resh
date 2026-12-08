@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 use super::{BlockId, NewSession, Rex, RexError, RexSession, SessionId};
 
@@ -10,6 +10,7 @@ pub(crate) struct FakeRex {
     sessions: RefCell<Vec<RexSession>>,
     created: RefCell<Vec<NewSession>>,
     selected: RefCell<Option<SessionId>>,
+    captures: Cell<usize>,
     failing: Option<&'static str>,
 }
 
@@ -33,6 +34,11 @@ impl FakeRex {
     pub(crate) fn selected(&self) -> Option<String> {
         let selected = self.selected.borrow();
         self.sessions.borrow().iter().find(|s| Some(&s.session_id) == selected.as_ref()).map(|s| s.label.clone())
+    }
+
+    /// How many times a pane was captured.
+    pub(crate) fn captures(&self) -> usize {
+        self.captures.get()
     }
 
     /// What creating session `name` ran.
@@ -70,6 +76,7 @@ impl Rex for FakeRex {
     }
 
     fn capture(&self, session: &SessionId, _block: Option<&BlockId>) -> Result<Option<String>, RexError> {
+        self.captures.set(self.captures.get() + 1);
         Ok(Some(format!("screen of {session}")))
     }
 

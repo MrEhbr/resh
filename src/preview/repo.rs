@@ -98,6 +98,14 @@ impl Repo {
         let Some(workdir) = repo.workdir() else {
             return Ok(Self { branch, head, changed_files: 0, line_changes: LineChanges::default(), history });
         };
+        let changes = Self::status(repo)?;
+        let line_changes = LineChanges::read(repo, workdir, &changes)?;
+        Ok(Self { branch, head, changed_files: changes.len(), line_changes, history })
+    }
+
+    /// Each changed or untracked path in the work tree and index, with the path it had in `HEAD`.
+    #[instrument(level = "debug", name = "repo.status", skip_all)]
+    fn status(repo: &Repository) -> Result<HashMap<BString, BString>> {
         let mut changes = HashMap::new();
         let status = repo.status(gix::progress::Discard)?.untracked_files(UntrackedFiles::Files);
         for item in status.into_iter(None)? {
@@ -111,8 +119,7 @@ impl Repo {
                 },
             }
         }
-        let line_changes = LineChanges::read(repo, workdir, &changes)?;
-        Ok(Self { branch, head, changed_files: changes.len(), line_changes, history })
+        Ok(changes)
     }
 }
 

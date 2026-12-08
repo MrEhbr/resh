@@ -67,7 +67,7 @@ pub(super) fn render(state: &mut State, frame: &mut Frame) {
     if let Some(divider) = divider {
         frame.render_widget(Block::new().borders(Borders::LEFT).border_style(theme::MUTED), divider);
     }
-    frame.render_widget(PreviewPane::new(state.list.selected()), preview_area);
+    frame.render_widget(PreviewPane::new(state.list.selected(), &mut state.previews), preview_area);
 
     let footer: Line = match &state.status {
         Some(status) => Line::styled(status.as_str(), theme::ERROR),

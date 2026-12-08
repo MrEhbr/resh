@@ -19,7 +19,7 @@ use tracing::{debug_span, info_span, warn};
 
 use self::{
     event::Event,
-    preview::PreviewPane,
+    preview::{Cache, PreviewPane},
     state::{Action, State},
 };
 use crate::{
@@ -75,6 +75,6 @@ fn reload(config: &Config, state: &mut State) -> Result<()> {
 /// The picker's preview pane of `session`, drawn over `area`.
 pub fn preview(session: &Session, area: Rect) -> Buffer {
     let mut buf = Buffer::empty(area);
-    PreviewPane::new(Some(session)).render(area, &mut buf);
+    PreviewPane::new(Some(session), &mut Cache::default()).render(area, &mut buf);
     buf
 }

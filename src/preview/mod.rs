@@ -18,7 +18,7 @@ use crate::rex::{self, BlockId, SessionId};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
-#[derive(Debug, Clone, PartialEq, Eq, IntoStaticStr)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, IntoStaticStr)]
 #[strum(serialize_all = "lowercase")]
 pub enum Preview {
     /// A pane of a running session: `block`, else the focused one.

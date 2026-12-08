@@ -3,7 +3,7 @@
 use ratatui::crossterm::event::{self as terminal, KeyCode, KeyModifiers};
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-use super::{event::Event, list::List};
+use super::{event::Event, list::List, preview::Cache};
 use crate::session::{Discard, Scope, Session, Sessions};
 
 /// Work the picker hands to the loop.
@@ -23,13 +23,15 @@ pub(super) struct State {
     pub(super) list: List,
     /// A failure, shown in place of the key hints until the next key.
     pub(super) status: Option<String>,
+    /// What the preview pane showed, kept across draws.
+    pub(super) previews: Cache,
 }
 
 impl State {
     pub(super) fn new(sessions: Sessions, scope: Scope) -> Self {
         let mut list = List::new(sessions);
         list.filter(scope, "");
-        Self { scope, query: Input::default(), list, status: None }
+        Self { scope, query: Input::default(), list, status: None, previews: Cache::default() }
     }
 
     /// Applies `event` and returns the action a key asks for; a new scope or query lists
