@@ -32,7 +32,7 @@ pub struct Args {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Pick a session interactively, with a preview
-    Pick,
+    Pick(pick::Args),
     /// List running, configured and zoxide sessions
     List(list::Args),
     /// Switch to a session, creating it first if needed
@@ -60,7 +60,8 @@ pub fn route(args: Args) -> Result<()> {
 
     info!(version = env!("CARGO_PKG_VERSION"), command = ?args.command, "resh started");
     let result = match args.command {
-        None | Some(Command::Pick) => pick::run(&config()?),
+        None => pick::run(&config()?, pick::Args::default()),
+        Some(Command::Pick(cmd_args)) => pick::run(&config()?, cmd_args),
         Some(Command::List(cmd_args)) => list::run(&config()?, cmd_args),
         Some(Command::Connect(cmd_args)) => connect::run(&config()?, cmd_args),
         Some(Command::Kill(cmd_args)) => kill::run(&config()?, cmd_args),

@@ -8,8 +8,9 @@ use std::{
 };
 
 use anyhow::{Context, Result, ensure};
+use clap::ValueEnum;
 use serde::Serialize;
-use strum::Display;
+use strum::{Display, VariantArray};
 use tracing::instrument;
 
 pub use self::sessions::Sessions;
@@ -222,6 +223,34 @@ pub enum Source {
     Dir,
     /// Known only to Rex.
     Rex,
+}
+
+/// Which sources a list shows: the picker's tabs and `--source`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Display, VariantArray, ValueEnum)]
+#[strum(serialize_all = "lowercase")]
+pub enum Scope {
+    #[default]
+    All,
+    Running,
+    Config,
+    Zoxide,
+}
+
+impl Scope {
+    /// The scope `step` places after this one, wrapping around.
+    pub fn cycle(self, step: isize) -> Self {
+        let position = self as isize;
+        Self::VARIANTS[(position + step).rem_euclid(Self::VARIANTS.len() as isize) as usize]
+    }
+
+    pub fn accepts(self, session: &Session) -> bool {
+        match self {
+            Scope::All => true,
+            Scope::Running => session.running().is_some(),
+            Scope::Config => session.source() == Source::Config,
+            Scope::Zoxide => session.source() == Source::Zoxide,
+        }
+    }
 }
 
 impl From<&Session> for SortSource {

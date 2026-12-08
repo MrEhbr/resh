@@ -24,19 +24,19 @@ use self::{
 };
 use crate::{
     config::Config,
-    session::{Session, Sessions},
+    session::{Scope, Session, Sessions},
 };
 
 /// Runs the picker on a terminal until a session is shown or the user quits: lists the sessions,
 /// hands each event to the state, runs its action and draws it, capturing the selected session's
 /// preview.
-pub fn run(config: &Config) -> Result<()> {
+pub fn run(config: &Config, scope: Scope) -> Result<()> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
         "The picker needs a terminal; `resh list` prints the entries as text"
     );
     let mut startup = Some(info_span!("picker.startup").entered());
-    let mut state = State::new(Sessions::gather(config)?);
+    let mut state = State::new(Sessions::gather(config)?, scope);
     let result = ratatui::try_init().context("Failed to open the terminal").and_then(|mut terminal| {
         let mut event = Event::Resized;
         loop {

@@ -3,11 +3,8 @@
 use ratatui::crossterm::event::{self as terminal, KeyCode, KeyModifiers};
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-use super::{
-    event::Event,
-    list::{List, Scope},
-};
-use crate::session::{Discard, Session, Sessions};
+use super::{event::Event, list::List};
+use crate::session::{Discard, Scope, Session, Sessions};
 
 /// Work the picker hands to the loop.
 #[derive(Debug, PartialEq)]
@@ -29,10 +26,10 @@ pub(super) struct State {
 }
 
 impl State {
-    pub(super) fn new(sessions: Sessions) -> Self {
+    pub(super) fn new(sessions: Sessions, scope: Scope) -> Self {
         let mut list = List::new(sessions);
-        list.filter(Scope::All, "");
-        Self { scope: Scope::All, query: Input::default(), list, status: None }
+        list.filter(scope, "");
+        Self { scope, query: Input::default(), list, status: None }
     }
 
     /// Applies `event` and returns the action a key asks for; a new scope or query lists
@@ -94,7 +91,7 @@ mod tests {
         config::Config,
         rex::SessionId,
         session::SessionKey,
-        tui::fixtures::{ctrl, key, press, state, type_text},
+        tui::fixtures::{ctrl, key, press, sessions, state, type_text},
     };
 
     fn names(state: &State) -> Vec<&str> {
@@ -117,6 +114,16 @@ mod tests {
         press(&mut state, code, presses);
 
         assert_eq!(names(&state), expected);
+    }
+
+    #[test]
+    fn the_picker_opens_on_its_scope_and_cycles_from_there() {
+        let mut state = State::new(sessions(), Scope::Config);
+        assert_eq!(names(&state), ["notes"]);
+
+        press(&mut state, KeyCode::Tab, 1);
+
+        assert_eq!(names(&state), ["Projects/rag"]);
     }
 
     #[rstest]

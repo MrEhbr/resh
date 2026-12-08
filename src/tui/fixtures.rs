@@ -11,7 +11,7 @@ use super::{event::Event, state::State};
 use crate::{
     config::{Config, SessionConfig, SessionDefaults, Template},
     rex::{RexSession, SessionId},
-    session::Sessions,
+    session::{Scope, Sessions},
 };
 
 /// `base` (running), `notes` (configured, in `/notes`) and `Projects/rag` (zoxide, in
@@ -26,7 +26,7 @@ pub(super) fn sessions() -> Sessions {
 
 /// The state of a picker of [`sessions`].
 pub(super) fn state() -> State {
-    State::new(sessions())
+    State::new(sessions(), Scope::All)
 }
 
 /// `running` sessions, resh's own being `current`, and zoxide `dirs`, without a config.
@@ -37,7 +37,7 @@ pub(super) fn sessions_of(running: Vec<RexSession>, current: Option<&str>, dirs:
 
 /// The state of a picker of [`sessions_of`].
 pub(super) fn state_of(running: Vec<RexSession>, current: Option<&str>, dirs: Vec<PathBuf>) -> State {
-    State::new(sessions_of(running, current, dirs))
+    State::new(sessions_of(running, current, dirs), Scope::All)
 }
 
 /// The zoxide directory `dir` with `preview` as its preview command.

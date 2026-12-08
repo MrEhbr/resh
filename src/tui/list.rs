@@ -1,5 +1,4 @@
-//! The session list: the scope (which sources it shows), and the listed sessions with the
-//! highlighted row, drawn as rows.
+//! The session list: the sessions a scope and query match, with the highlighted row, drawn as rows.
 
 use frizbee::{MatchIndices, Matcher};
 use ratatui::{
@@ -8,7 +7,6 @@ use ratatui::{
     text::{Line, Span},
     widgets::{ListState, StatefulWidget, Widget},
 };
-use strum::{Display, VariantArray};
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_truncate::UnicodeTruncateStr;
 use unicode_width::UnicodeWidthStr;
@@ -16,7 +14,7 @@ use unicode_width::UnicodeWidthStr;
 use super::theme;
 use crate::{
     ext::PathExt,
-    session::{Session, SessionKey, Sessions, Source},
+    session::{Scope, Session, SessionKey, Sessions, Source},
 };
 
 /// Columns before a row's name: the highlight symbol and the icon.
@@ -24,33 +22,6 @@ const ROW_PREFIX: usize = 4;
 
 /// Columns between the name and location columns.
 const GAP: usize = 2;
-
-/// Which sources the list shows, one per tab.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Display, VariantArray)]
-#[strum(serialize_all = "lowercase")]
-pub(super) enum Scope {
-    #[default]
-    All,
-    Running,
-    Config,
-    Zoxide,
-}
-
-impl Scope {
-    pub(super) fn cycle(self, step: isize) -> Self {
-        let position = self as isize;
-        Self::VARIANTS[(position + step).rem_euclid(Self::VARIANTS.len() as isize) as usize]
-    }
-
-    pub(super) fn accepts(self, session: &Session) -> bool {
-        match self {
-            Scope::All => true,
-            Scope::Running => session.running().is_some(),
-            Scope::Config => session.source() == Source::Config,
-            Scope::Zoxide => session.source() == Source::Zoxide,
-        }
-    }
-}
 
 /// All the sessions, the ones shown, and the highlighted row; drawn as rows, or why there are none.
 /// A row shows an icon (the state when running, else the source), the name with the chars the

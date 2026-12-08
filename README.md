@@ -44,6 +44,8 @@ the session first if it isn't running.
    rex.bind("alt+t", "resh_pick")
    ```
 
+   To open on one tab, pass it: `{ "resh", "pick", "--source", "running" }`.
+
 3. In a project directory, run `resh add` to save it as a session in your
    config. It shows up in the picker from then on.
 
@@ -53,7 +55,9 @@ resh works without a config file; `resh add` creates one when needed.
 
 ```bash
 resh                       # open the picker (same as `resh pick`)
+resh pick --source running # open it on a tab: all, running, config or zoxide
 resh list [--format json]  # print every session with its source and status
+resh list --source running # only the sessions of one tab
 resh connect NAME          # switch to a session by name, or to a directory (its git repo's root)
 resh kill NAME             # kill a running session, or remove a zoxide directory from zoxide (like ctrl-d)
 resh preview NAME          # print the picker's preview of a session

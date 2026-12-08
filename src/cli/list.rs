@@ -12,7 +12,7 @@ use tracing::instrument;
 use crate::{
     config::Config,
     rex::{ProgramState, SessionId},
-    session::{Running, Session, Sessions, Source},
+    session::{Running, Scope, Session, Sessions, Source},
 };
 
 #[derive(Debug, Parser)]
@@ -20,6 +20,9 @@ pub struct Args {
     /// How entries are printed
     #[arg(long, value_enum, default_value_t)]
     pub format: Format,
+    /// Only the sessions from this source
+    #[arg(long, value_enum, default_value_t)]
+    pub source: Scope,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, ValueEnum)]
@@ -32,15 +35,16 @@ pub enum Format {
 #[instrument(name = "cmd.list", skip_all)]
 pub fn run(config: &Config, args: Args) -> Result<()> {
     let sessions = Sessions::gather(config)?;
-    match write(&sessions, args.format, io::stdout().lock()) {
+    match write(&sessions, args.source, args.format, io::stdout().lock()) {
         Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
         result => Ok(result?),
     }
 }
 
-/// Writes the sessions to `out` as `format`: a line each, or one JSON array.
-fn write(sessions: &Sessions, format: Format, mut out: impl Write) -> io::Result<()> {
-    let listed: Vec<Listed> = sessions.entries().iter().map(Listed::from).collect();
+/// Writes the sessions `scope` accepts to `out` as `format`: a line each, or one JSON array.
+fn write(sessions: &Sessions, scope: Scope, format: Format, mut out: impl Write) -> io::Result<()> {
+    let listed: Vec<Listed> =
+        sessions.entries().iter().filter(|session| scope.accepts(session)).map(Listed::from).collect();
     match format {
         Format::Text => listed.iter().try_for_each(|entry| writeln!(out, "{entry}")),
         Format::Json => {
@@ -98,20 +102,31 @@ mod tests {
         rex::{ProgramState, RexSession},
     };
 
-    /// What `write` prints for the sessions `config_body` configures, `running`, and `s1` current.
-    fn written(config_body: &str, running: Vec<RexSession>, format: Format) -> String {
+    /// What `write` prints of `scope` for the sessions `config_body` configures, `running`, and `s1`
+    /// current.
+    fn written(config_body: &str, running: Vec<RexSession>, scope: Scope, format: Format) -> String {
         let sessions =
             Sessions::merge(&Config::from_text(config_body).unwrap(), running, Some(&SessionId::new("s1")), vec![]);
         let mut out = Vec::new();
-        write(&sessions, format, &mut out).unwrap();
+        write(&sessions, scope, format, &mut out).unwrap();
         String::from_utf8(out).unwrap()
     }
 
     #[test]
     fn text_has_a_line_per_session_with_its_source_and_status() {
-        let text = written(NOTES, vec![RexSession::new("s2", "base")], Format::Text);
+        let text = written(NOTES, vec![RexSession::new("s2", "base")], Scope::All, Format::Text);
 
         assert_eq!(text, "base\trex\trunning\nnotes\tconfig\t\n");
+    }
+
+    #[rstest::rstest]
+    #[case::running(Scope::Running, "base\trex\trunning\n")]
+    #[case::config(Scope::Config, "notes\tconfig\t\n")]
+    #[case::zoxide_without_directories(Scope::Zoxide, "")]
+    fn source_lists_only_its_sessions(#[case] scope: Scope, #[case] expected: &str) {
+        let text = written(NOTES, vec![RexSession::new("s2", "base")], scope, Format::Text);
+
+        assert_eq!(text, expected);
     }
 
     #[test]
@@ -124,6 +139,7 @@ mod tests {
         let json = written(
             "[[session]]\nname = \"notes\"\npath = \"/notes\"\n\n[[session]]\nname = \"work\"\npath = \"/work\"\n",
             running,
+            Scope::All,
             Format::Json,
         );
 

@@ -9,8 +9,8 @@ use ratatui::{
 use strum::VariantArray;
 use unicode_width::UnicodeWidthStr;
 
-use super::{list::Scope, preview::PreviewPane, state::State, theme};
-use crate::session::Discard;
+use super::{preview::PreviewPane, state::State, theme};
+use crate::session::{Discard, Scope};
 
 /// Narrowest terminal that shows the preview beside the list rather than below it.
 const SIDE_BY_SIDE: u16 = 100;
@@ -140,7 +140,7 @@ mod tests {
     #[case::wide_sits_beside_the_list(120, "│ 63 28")]
     #[case::narrow_stacks_below_the_list(80, " 78 17")]
     fn the_preview_runs_at_the_pane_size(#[case] width: u16, #[case] expected: &str) {
-        let mut state = State::new(previewing("/tmp", "echo $COLUMNS $LINES"));
+        let mut state = State::new(previewing("/tmp", "echo $COLUMNS $LINES"), Scope::All);
 
         let rows = draw(&mut state, width, 30);
 
