@@ -27,7 +27,7 @@ archives:
       {{- else }}{{ .Arch }}{{ end }}
 
 checksum:
-  split: true
+  name_template: checksums.txt
 changelog:
   disable: false
 
