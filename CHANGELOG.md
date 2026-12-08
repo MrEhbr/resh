@@ -3,6 +3,25 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.2.0](https://github.com/MrEhbr/resh/compare/v0.1.0..v0.2.0) - 2026-12-08
+
+### Features
+
+- **(logging)** log timings, state changes and failures - ([700e421](https://github.com/MrEhbr/resh/commit/700e421dc39c80b5f5a75b49f695252f98b09fe6)) `+107 / -22 across 21 file(s)` - Aleksei Burmistrov
+- open the picker or list on one source with --source - ([f6ad334](https://github.com/MrEhbr/resh/commit/f6ad334dd4b69d36b2dcd4a34be4204f5a830c39)) `+100 / -64 across 10 file(s)` - Aleksei Burmistrov
+
+### Miscellaneous Chores
+
+- **(deps)** group Cargo updates into one Dependabot PR - ([14912be](https://github.com/MrEhbr/resh/commit/14912be95ea8e628cc7a17f02515f1ea2fa02e9b)) `+10 / -3 across 1 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 3 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 3 commit(s) parsed as conventional.
+- Diff totals: +217 / -89 across 32 file change(s) (sum across commits, may double-count files touched in multiple commits).
+- 1 day(s) since the previous release.
+
 ## [0.1.0] - 2026-12-07
 
 ### Features
