@@ -32,10 +32,17 @@ pub struct Sessions {
 }
 
 impl Sessions {
-    /// Running Rex sessions merged with the configured sessions and zoxide directories.
-    #[instrument(name = "sessions.gather", skip_all, fields(entries = Empty, running = Empty))]
+    /// Running Rex sessions, here and on every host, merged with the configured sessions and zoxide
+    /// directories.
     pub fn gather(config: &Config) -> Result<Self> {
-        let running = rex::sessions().context("Failed to list Rex sessions")?;
+        Self::gather_with(config, rex::remote_sessions().iter().flatten().collect())
+    }
+
+    /// [`Sessions::gather`] with `remote` as the sessions running on hosts.
+    #[instrument(name = "sessions.gather", skip_all, fields(entries = Empty, running = Empty))]
+    pub fn gather_with(config: &Config, remote: Vec<RexSession>) -> Result<Self> {
+        let mut running = rex::sessions().context("Failed to list Rex sessions")?;
+        running.extend(remote);
         let dirs = zoxide::dirs(&config.include, &config.exclude);
         let sessions = Self::merge(config, running, rex::current_session().as_ref(), dirs);
         let span = Span::current();
@@ -190,7 +197,10 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::{config::SessionConfig, rex::ProgramState};
+    use crate::{
+        config::SessionConfig,
+        rex::{ProgramState, fake::FakeRex},
+    };
 
     fn config(sessions: &[(&str, &str)]) -> Config {
         let sessions = sessions
@@ -277,6 +287,18 @@ mod tests {
         let sessions = Sessions::merge(&config, running, None, vec!["/x/api@box".into()]);
 
         assert_eq!(summary(&sessions), ["api@box rex s1 -", "x/api@box zoxide - /x/api@box"]);
+    }
+
+    #[test]
+    fn gather_lists_the_hosts_and_gather_with_takes_them_as_given() {
+        rex::set_client(FakeRex::running(&["base"]).on_host("box", &["api"]));
+        let names = |sessions: Sessions| sessions.entries().iter().map(|e| e.name().to_owned()).collect::<Vec<_>>();
+
+        let listed = Sessions::gather(&config(&[])).unwrap();
+        let given = Sessions::gather_with(&config(&[]), vec![RexSession::new("s9", "web").on("box")]).unwrap();
+
+        assert_eq!(names(listed), ["base", "api@box"]);
+        assert_eq!(names(given), ["base", "web@box"]);
     }
 
     #[test]

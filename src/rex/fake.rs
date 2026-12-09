@@ -1,4 +1,7 @@
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    sync::mpsc::{self, Receiver},
+};
 
 use super::{BlockId, Host, NewSession, Rex, RexError, RexSession, SessionId};
 
@@ -87,9 +90,16 @@ impl FakeRex {
 
 impl Rex for FakeRex {
     fn sessions(&self) -> Result<Vec<RexSession>, RexError> {
+        Ok(self.sessions.borrow().iter().filter(|s| s.session_id.host().is_none()).cloned().collect())
+    }
+
+    /// Sends every listed host's sessions at once.
+    fn remote_sessions(&self) -> Receiver<Vec<RexSession>> {
         let sessions = self.sessions.borrow();
-        let unlisted = |s: &&RexSession| self.unlisted.is_some() && s.session_id.host() == self.unlisted.as_ref();
-        Ok(sessions.iter().filter(|s| !unlisted(s)).cloned().collect())
+        let listed = |host: Option<&Host>| host.is_some() && host != self.unlisted.as_ref();
+        let (sender, receiver) = mpsc::channel();
+        drop(sender.send(sessions.iter().filter(|s| listed(s.session_id.host())).cloned().collect()));
+        receiver
     }
 
     fn current_session(&self) -> Option<SessionId> {

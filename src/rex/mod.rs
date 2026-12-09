@@ -13,11 +13,12 @@ use std::{
     io::Write,
     process::{Command, Stdio},
     rc::Rc,
+    sync::mpsc::{self, Receiver},
     thread,
 };
 
 use serde::de::DeserializeOwned;
-use tracing::{Span, info, instrument, trace, warn};
+use tracing::{info, instrument, trace, warn};
 
 use self::{
     api::{
@@ -69,6 +70,11 @@ pub fn sessions() -> Result<Vec<RexSession>> {
     client().sessions()
 }
 
+/// [`Rex::remote_sessions`] of this thread's client.
+pub fn remote_sessions() -> Receiver<Vec<RexSession>> {
+    client().remote_sessions()
+}
+
 /// [`Rex::current_session`] of this thread's client.
 pub fn current_session() -> Option<SessionId> {
     client().current_session()
@@ -101,8 +107,12 @@ pub fn select(session: &SessionId) -> Result<()> {
 
 /// The Rex operations resh uses.
 pub trait Rex: fmt::Debug {
-    /// Every session with the states its programs reported.
+    /// This machine's sessions with the states their programs reported.
     fn sessions(&self) -> Result<Vec<RexSession>>;
+
+    /// The sessions of each host in the server's host list, as [`Rex::sessions`], sent as each host
+    /// answers; a host that fails is skipped, and the channel closes once every host is done.
+    fn remote_sessions(&self) -> Receiver<Vec<RexSession>>;
 
     /// The session holding this process's pane, when running inside Rex.
     fn current_session(&self) -> Option<SessionId>;
@@ -131,34 +141,27 @@ pub trait Rex: fmt::Debug {
 pub struct RexCli;
 
 impl Rex for RexCli {
-    /// This machine's, then each host's in the server's host list, listed in parallel; a host that
-    /// fails is skipped.
     fn sessions(&self) -> Result<Vec<RexSession>> {
-        let hosts = call(None, &ListHosts {}).map(HostList::labels).unwrap_or_else(|error| {
-            warn!(%error, "hosts unknown");
-            Vec::new()
-        });
-        let span = Span::current();
-        thread::scope(|scope| {
-            let remote: Vec<_> = hosts
-                .into_iter()
-                .map(|host| {
-                    let span = span.clone();
-                    scope.spawn(move || {
-                        let listed = span.in_scope(|| sessions_on(Some(&host)));
-                        (host, listed)
-                    })
-                })
-                .collect();
-            let mut sessions = sessions_on(None)?;
-            for handle in remote {
-                match handle.join().expect("listing a host's sessions never panics") {
-                    (_, Ok(listed)) => sessions.extend(listed),
-                    (host, Err(error)) => warn!(%error, %host, "host's sessions not listed"),
-                }
+        sessions_on(None)
+    }
+
+    /// Lists the host list, then each host, on threads of their own.
+    fn remote_sessions(&self) -> Receiver<Vec<RexSession>> {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let hosts = call(None, &ListHosts {}).map(HostList::labels).unwrap_or_else(|error| {
+                warn!(%error, "hosts unknown");
+                Vec::new()
+            });
+            for host in hosts {
+                let sender = sender.clone();
+                thread::spawn(move || match sessions_on(Some(&host)) {
+                    Ok(listed) => drop(sender.send(listed)),
+                    Err(error) => warn!(%error, %host, "host's sessions not listed"),
+                });
             }
-            Ok(sessions)
-        })
+        });
+        receiver
     }
 
     fn current_session(&self) -> Option<SessionId> {

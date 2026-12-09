@@ -107,9 +107,10 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
 - The session you're in isn't listed in the picker.
 - Sessions on other Rex hosts are listed as `name@host`, running ones with the
   running sessions, and their directory as `host:dir`: the configured path, else
-  where the session's focused pane is. Each host gets 1 second to answer; one
-  that doesn't is skipped and logged, so a host that is offline adds about a
-  second to every listing.
+  where the session's focused pane is. The picker opens without waiting for
+  hosts and adds each one's sessions when it answers. `resh list`, `connect`,
+  `kill` and `preview` wait for all hosts, listed in parallel with a 1 second
+  timeout. A host that doesn't answer is skipped and logged.
 - A configured session that is running appears once, as running.
 - A zoxide directory inside a git repository is listed as the repository's
   root, once. Directories that already have a session aren't listed again.
