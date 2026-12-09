@@ -3,6 +3,30 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.3.0](https://github.com/MrEhbr/resh/compare/v0.2.2..v0.3.0) - 2026-12-09
+
+### Features
+
+- list, open and create sessions on other Rex hosts - ([f21b7a3](https://github.com/MrEhbr/resh/commit/f21b7a381e79e00d437c6dbc15b922dacd98125f)) `+701 / -117 across 21 file(s)` - Aleksei Burmistrov
+
+### Performance
+
+- **(rex)** capture a pane in one rex do - ([411c41e](https://github.com/MrEhbr/resh/commit/411c41ec47d6160d0f0853b22ee3fbd680af782b)) `+73 / -148 across 4 file(s)` - Aleksei Burmistrov
+- **(tui)** list hosts in the background so the picker opens at once - ([a5258ad](https://github.com/MrEhbr/resh/commit/a5258add1d277d9969ecba1ac28c5c89e688b983)) `+146 / -63 across 6 file(s)` - Aleksei Burmistrov
+- **(tui)** capture host session previews in the background - ([52f93bf](https://github.com/MrEhbr/resh/commit/52f93bf409594afc00c4adf33db141ddbe531672)) `+149 / -25 across 5 file(s)` - Aleksei Burmistrov
+
+### Refactoring
+
+- **(tui)** send picker events through an EventHandler and a Runner - ([a294b76](https://github.com/MrEhbr/resh/commit/a294b76ebf581e0a76df8888304da98ae0b56000)) `+284 / -171 across 9 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 5 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 5 commit(s) parsed as conventional.
+- Diff totals: +1353 / -524 across 45 file change(s) (sum across commits, may double-count files touched in multiple commits).
+- 1 day(s) since the previous release.
+
 ## [0.2.2](https://github.com/MrEhbr/resh/compare/v0.2.1..v0.2.2) - 2026-12-08
 
 ### Performance
