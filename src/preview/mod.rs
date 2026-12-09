@@ -14,7 +14,7 @@ pub use self::{
     folder::Folder,
     repo::{Head, History, LineChanges, MONTH, Repo},
 };
-use crate::rex::{self, BlockId, SessionId};
+use crate::rex::{self, BlockId, Host, SessionId};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -27,6 +27,8 @@ pub enum Preview {
     Command { command: String, cwd: PathBuf },
     /// A directory's entries and git repository.
     Folder(PathBuf),
+    /// A session not running on `host`, which starts in `dir` there.
+    Remote { host: Host, dir: PathBuf },
 }
 
 /// What a [`Preview`] found, for the picker to draw.
@@ -59,6 +61,9 @@ impl Preview {
                 Ok(Content::Output(output))
             },
             Preview::Folder(dir) => Ok(Content::Folder(Box::new(Folder::read(dir)?))),
+            Preview::Remote { host, dir } => {
+                Ok(Content::Output(format!("Not running on {host}; enter starts it in {}\n", dir.display())))
+            },
         }
     }
 }

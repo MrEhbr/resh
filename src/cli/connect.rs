@@ -61,7 +61,7 @@ mod tests {
     use crate::{
         cli::NOTES,
         config::SessionConfig,
-        rex::{self, NewSession, NewWindow, RexSession, fake::FakeRex},
+        rex::{self, Host, NewSession, NewWindow, RexSession, fake::FakeRex},
         zoxide::{self, fake::FakeZoxide},
     };
 
@@ -89,6 +89,7 @@ mod tests {
         assert_eq!(
             rex.created("notes"),
             Some(NewSession {
+                host: None,
                 name: "notes".into(),
                 path: "/notes".into(),
                 command: Some("nvim".into()),
@@ -151,6 +152,60 @@ mod tests {
 
         assert_eq!(format!("{error:#}"), "Failed to switch session: rex client.perform: remote control is off");
         assert_eq!(rex.labels(), ["notes"]);
+    }
+
+    const ON_BOX: &str = "[[session]]\nname = \"api\"\nhost = \"box\"\npath = \"~/api\"\ncommand = \"nvim {path} \
+                          {name}\"\nwindows = [\"git\"]\n\n[windows.git]\ncommand = \"lazygit\"\npath = \"~\"\n";
+
+    #[test]
+    fn connect_creates_a_host_session_on_its_host_with_its_paths_as_written() {
+        let rex = rex::set_client(FakeRex::default());
+        let zoxide = zoxide::set_client(FakeZoxide::default());
+
+        connect(ON_BOX, "api@box").unwrap();
+
+        assert_eq!(rex.selected().as_deref(), Some("api@box"));
+        assert_eq!(
+            rex.created("api"),
+            Some(NewSession {
+                host: Some(Host::new("box")),
+                name: "api".into(),
+                path: "~/api".into(),
+                command: Some("nvim ~/api api".into()),
+                windows: vec![NewWindow { label: "git".into(), path: "~".into(), command: Some("lazygit".into()) }],
+            })
+        );
+        assert!(zoxide.ranked_dirs().is_empty(), "a host's directory is not a zoxide visit");
+    }
+
+    #[test]
+    fn connect_switches_to_a_host_session_left_out_of_the_listing_instead_of_creating_another() {
+        let rex = rex::set_client(FakeRex::default().on_host("box", &["api"]).unlisting("box"));
+
+        connect(ON_BOX, "api@box").unwrap();
+
+        assert_eq!(rex.selected().as_deref(), Some("api@box"));
+        assert_eq!(rex.labels(), ["api@box"]);
+    }
+
+    #[test]
+    fn connect_to_a_host_that_cannot_be_reached_fails_without_creating() {
+        let rex = rex::set_client(FakeRex::default().failing("target.resolve"));
+
+        let error = connect(ON_BOX, "api@box").unwrap_err();
+
+        assert_eq!(format!("{error:#}"), "rex target.resolve: remote control is off");
+        assert!(rex.labels().is_empty());
+    }
+
+    #[test]
+    fn connect_switches_to_the_session_on_the_named_host() {
+        let rex = rex::set_client(FakeRex::running(&["api"]).on_host("box", &["api"]));
+
+        connect(NOTES, "api@box").unwrap();
+
+        assert_eq!(rex.selected().as_deref(), Some("api@box"));
+        assert_eq!(rex.labels(), ["api", "api@box"]);
     }
 
     #[test]

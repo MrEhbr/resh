@@ -25,8 +25,9 @@ const GAP: usize = 2;
 
 /// All the sessions, the ones shown, and the highlighted row; drawn as rows, or why there are none.
 /// A row shows an icon (the state when running, else the source), the name with the chars the
-/// query matched marked, and the dimmed location: the directory with `~`
-/// for home, cut from the start when too long. Names take at most 3/5 of the list.
+/// query matched marked and its `@host` colored, and the dimmed location: the directory with `~`
+/// for home, as `host:dir` on a host, cut from the start when too long. Names take at most 3/5 of
+/// the list.
 #[derive(Debug)]
 pub(super) struct List {
     pub(super) sessions: Sessions,
@@ -106,24 +107,27 @@ impl Widget for &mut List {
                 (None, Source::Config) => (theme::CONFIG_ICON, theme::ACCENT),
                 (None, _) => (theme::OTHER_ICON, theme::MUTED),
             };
+            let name = session.name();
+            let host_start = session.host().map_or(name.len(), |host| name.len() - host.as_str().len() - 1);
             let mut spans = vec![Span::styled(format!("{icon} "), style)];
-            spans.extend(session.name().grapheme_indices(true).map(|(i, grapheme)| {
-                if matched.contains(&(i as u32)) {
-                    Span::styled(grapheme, theme::SEARCH_MATCH)
-                } else {
-                    Span::raw(grapheme)
-                }
+            spans.extend(name.grapheme_indices(true).map(|(i, grapheme)| match i {
+                _ if matched.contains(&(i as u32)) => Span::styled(grapheme, theme::SEARCH_MATCH),
+                _ if i >= host_start => Span::styled(grapheme, theme::HOST),
+                _ => Span::raw(grapheme),
             }));
-            let location = session.dir().map(|dir| {
-                let dir = dir.contract_home();
-                match location_width {
-                    _ if dir.width() <= location_width => dir,
-                    0 => String::new(),
-                    _ => format!("…{}", dir.unicode_truncate_start(location_width - 1).0),
-                }
+            let location = match session.host() {
+                Some(host) => {
+                    Some(session.path().map_or(host.to_string(), |path| format!("{host}:{}", path.display())))
+                },
+                None => session.dir().map(PathExt::contract_home),
+            };
+            let location = location.map(|location| match location_width {
+                _ if location.width() <= location_width => location,
+                0 => String::new(),
+                _ => format!("…{}", location.unicode_truncate_start(location_width - 1).0),
             });
             if let Some(location) = location.filter(|location| !location.is_empty()) {
-                spans.push(Span::raw(" ".repeat(name_width.saturating_sub(session.name().width()) + GAP)));
+                spans.push(Span::raw(" ".repeat(name_width.saturating_sub(name.width()) + GAP)));
                 spans.push(Span::styled(location, theme::MUTED));
             }
             Line::from(spans)
@@ -137,12 +141,13 @@ impl Widget for &mut List {
 
 #[cfg(test)]
 mod tests {
-    use ratatui::style::Style;
+    use ratatui::style::{Color, Style};
     use rstest::rstest;
 
     use super::*;
     use crate::{
-        rex::{ProgramState, RexSession},
+        config::{Config, SessionConfig},
+        rex::{Host, ProgramState, RexSession},
         tui::fixtures::{sessions, sessions_of, text},
     };
 
@@ -191,6 +196,36 @@ mod tests {
 
         assert_eq!(text(&buf), [format!("▌ {icon} base")]);
         assert_eq!(buf[(2, 0)].fg, style.fg.unwrap());
+    }
+
+    #[test]
+    fn a_host_session_shows_its_host_after_its_name_and_before_its_directory() {
+        let config = Config {
+            sessions: vec![SessionConfig {
+                name: "api".into(),
+                path: "~/api".into(),
+                host: Some(Host::new("box")),
+                ..SessionConfig::default()
+            }],
+            ..Config::default()
+        };
+        let web = RexSession {
+            cwd: Some("/home/u/web".into()),
+            home: Some("/home/u".into()),
+            ..RexSession::new("s1", "web").on("box")
+        };
+        let sessions = Sessions::merge(&config, vec![web], None, vec![]);
+        let mut list = List::new(sessions);
+        list.filter(Scope::All, "");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 2));
+
+        list.render(buf.area, &mut buf);
+
+        assert_eq!(text(&buf), ["▌ \u{f489} web@box  box:~/web", "  \u{f013} api@box  box:~/api"]);
+        let colors: Vec<_> = (4..11).map(|x| buf[(x, 1)].fg).collect();
+        let host = theme::HOST.fg.unwrap();
+        assert_eq!(colors, [Color::Reset, Color::Reset, Color::Reset, host, host, host, host]);
+        assert_eq!(buf[(13, 1)].fg, theme::MUTED.fg.unwrap());
     }
 
     #[test]

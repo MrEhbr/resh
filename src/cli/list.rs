@@ -11,7 +11,7 @@ use tracing::instrument;
 
 use crate::{
     config::Config,
-    rex::{ProgramState, SessionId},
+    rex::{Host, ProgramState, SessionId},
     session::{Running, Scope, Session, Sessions, Source},
 };
 
@@ -63,6 +63,8 @@ struct Listed<'a> {
     session_id: Option<&'a SessionId>,
     path: Option<&'a Path>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<&'a Host>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     program_state: Option<ProgramState>,
 }
 
@@ -78,7 +80,8 @@ impl<'a> From<&'a Session> for Listed<'a> {
             source: session.source(),
             status,
             session_id: session.running().map(|r| &r.id),
-            path: session.dir(),
+            path: session.path(),
+            host: session.host(),
             program_state: session.running().and_then(Running::state),
         }
     }
@@ -134,6 +137,7 @@ mod tests {
         let running = vec![
             RexSession::new("s1", "base"),
             RexSession::new("s2", "work").with_states(&[ProgramState::Idle, ProgramState::Blocked]),
+            RexSession::new("s3", "api").on("box"),
         ];
 
         let json = written(
@@ -154,6 +158,7 @@ mod tests {
                     "path": "/work",
                     "program_state": "blocked"
                 },
+                {"name": "api@box", "source": "rex", "status": "running", "session_id": "s3", "path": null, "host": "box"},
                 {"name": "notes", "source": "config", "status": "stopped", "path": "/notes"},
                 {"name": "base", "source": "rex", "status": "current", "session_id": "s1", "path": null}
             ])

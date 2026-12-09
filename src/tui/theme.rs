@@ -13,6 +13,7 @@ pub(super) const ERROR: Style = Style::new().fg(Color::Red);
 pub(super) const SUCCESS: Style = Style::new().fg(Color::Green);
 pub(super) const WARNING: Style = Style::new().fg(Color::Yellow);
 pub(super) const BRANCH: Style = Style::new().fg(Color::Magenta);
+pub(super) const HOST: Style = Style::new().fg(Color::Magenta);
 pub(super) const KEY: Style = Style::new().add_modifier(Modifier::BOLD);
 pub(super) const SELECTED: Style = Style::new().add_modifier(Modifier::BOLD);
 pub(super) const ACTIVE_TAB: Style = ACCENT.add_modifier(Modifier::BOLD.union(Modifier::UNDERLINED));

@@ -72,12 +72,19 @@
             }
           ]
         },
+        "host": {
+          "description": "A label from `rex hosts` to run the session on; this machine when unset.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "name": {
           "description": "Shown in the picker and given to the Rex session.",
           "type": "string"
         },
         "path": {
-          "description": "The session's directory; `~` is the home directory.",
+          "description": "The session's directory; `~` is the home directory, on `host` when set.",
           "type": "string"
         },
         "preview": {
@@ -238,7 +245,7 @@
           ]
         },
         "path": {
-          "description": "Defaults to the session's path.",
+          "description": "Defaults to the session's path; `~` is the home directory of the session's machine.",
           "type": [
             "string",
             "null"

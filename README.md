@@ -5,8 +5,8 @@
 [![Rust](https://img.shields.io/badge/rust-2024+-orange)](https://www.rust-lang.org)
 
 A session picker for the [Rex](https://www.superlogical.com/rex) terminal. It puts your
-running Rex sessions, the sessions in your config file and your
-[zoxide](https://github.com/ajeetdsouza/zoxide) directories in one
+running Rex sessions, including those on your other Rex hosts, the sessions in your
+config file and your [zoxide](https://github.com/ajeetdsouza/zoxide) directories in one
 fuzzy-searchable list with a preview. Pick one and Rex switches to it, creating
 the session first if it isn't running.
 
@@ -27,6 +27,8 @@ the session first if it isn't running.
 - With several Rex apps connected, set `REX_CLIENT` to the label or ID of the
   one resh should switch.
 - zoxide (optional), to list the directories you visit often.
+- Other machines (optional): add them with `rex hosts add`; resh lists the
+  sessions of every host in `rex hosts`.
 
 ## Quick start
 
@@ -103,6 +105,11 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
   blocked (such as Claude Code asking for approval), has failed, or has
   finished with a result you haven't seen. The session's icon shows which.
 - The session you're in isn't listed in the picker.
+- Sessions on other Rex hosts are listed as `name@host`, running ones with the
+  running sessions, and their directory as `host:dir`: the configured path, else
+  where the session's focused pane is. Each host gets 1 second to answer; one
+  that doesn't is skipped and logged, so a host that is offline adds about a
+  second to every listing.
 - A configured session that is running appears once, as running.
 - A zoxide directory inside a git repository is listed as the repository's
   root, once. Directories that already have a session aren't listed again.
@@ -114,6 +121,7 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
 
 - A running session: its screen, refreshed every second. If a program in it is
   waiting on you, that pane is shown.
+- A configured session on a host that isn't running: where it starts.
 - Otherwise, the output of the session's `preview` command, if you set one.
 - Otherwise, the folder: for a git repository, its branch, last commit,
   uncommitted changes and recent commit activity; then the folder's contents.
@@ -142,6 +150,11 @@ command = "nvim resh.toml"         # "" runs nothing, overriding defaults.comman
 preview = "bat --color=always {path}/resh.toml"
 windows = ["git"]                  # extra tabs, from [windows.*]
 
+[[session]]
+name = "api"                       # listed as api@devbox
+host = "devbox"                    # a label from `rex hosts`; unset runs it here
+path = "~/src/api"                 # on the host; `~` is the home there
+
 [[wildcard]]                       # directories without a [[session]], from zoxide or `resh connect DIR`
 pattern = "~/Work/*"               # `*` within one folder, `**` any depth; first match wins
 command = "make dev"               # unset fields fall back to [defaults]
@@ -160,6 +173,9 @@ path = "~"                         # optional; defaults to the session's path
   and `LINES` set to the preview's size.
 - A directory without a `[[session]]` uses the first `[[wildcard]]` whose
   `pattern` matches it (after a git subdirectory becomes its repository root).
+- A session with `host` runs on that host: its `path`, its windows' `path` and
+  `{path}` are on that machine, and `~` is the home there. Its name only needs
+  to be unique on its host, and zoxide doesn't record it.
 - Paths must start with `/` or `~`. Unknown keys, duplicate session names,
   undefined windows and malformed patterns are errors.
 

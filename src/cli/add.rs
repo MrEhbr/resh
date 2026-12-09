@@ -50,9 +50,12 @@ pub fn run(config: &Config, file: &Path, args: Args) -> Result<()> {
     let dir = dir.resolve_dir()?;
     let session = SessionConfig {
         name: args.name.unwrap_or_else(|| {
-            dir.free_name(config.dir_length.get(), |name| config.sessions.iter().any(|s| s.name == name))
+            dir.free_name(config.dir_length.get(), |name| {
+                config.sessions.iter().any(|s| s.host.is_none() && s.name == name)
+            })
         }),
         path: dir,
+        host: None,
         command: args.command.map(Template::new),
         preview: args.preview.map(Template::new),
         windows: args.windows,

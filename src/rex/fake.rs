@@ -1,6 +1,6 @@
 use std::cell::{Cell, RefCell};
 
-use super::{BlockId, NewSession, Rex, RexError, RexSession, SessionId};
+use super::{BlockId, Host, NewSession, Rex, RexError, RexSession, SessionId};
 
 /// Rex in memory: creating, killing and selecting sessions changes what it holds, and every pane
 /// shows `screen of SESSION`. A method named by [`FakeRex::failing`] fails as it does when the app
@@ -12,28 +12,41 @@ pub(crate) struct FakeRex {
     selected: RefCell<Option<SessionId>>,
     captures: Cell<usize>,
     failing: Option<&'static str>,
+    /// Left out of [`Rex::sessions`], as when its listing times out.
+    unlisted: Option<Host>,
 }
 
 impl FakeRex {
     /// Sessions `s1`, `s2`, … labeled `labels`.
     pub(crate) fn running(labels: &[&str]) -> Self {
-        let sessions = labels.iter().enumerate().map(|(i, label)| RexSession::new(&format!("s{}", i + 1), label));
-        Self { sessions: RefCell::new(sessions.collect()), ..Self::default() }
+        Self::default().with(None, labels)
     }
 
-    /// Fails each call of `method`: `session.create` creates, `client.perform` selects.
+    /// This Rex with sessions labeled `labels` on `host`'s server too.
+    pub(crate) fn on_host(self, host: &str, labels: &[&str]) -> Self {
+        self.with(Some(Host::new(host)), labels)
+    }
+
+    /// This Rex leaving `host`'s sessions out of its listing.
+    pub(crate) fn unlisting(self, host: &str) -> Self {
+        Self { unlisted: Some(Host::new(host)), ..self }
+    }
+
+    /// Fails each call of `method`: `session.create` creates, `client.perform` selects,
+    /// `target.resolve` finds.
     pub(crate) fn failing(self, method: &'static str) -> Self {
         Self { failing: Some(method), ..self }
     }
 
+    /// Each session's name, `label@host` on a host.
     pub(crate) fn labels(&self) -> Vec<String> {
-        self.sessions.borrow().iter().map(|s| s.label.clone()).collect()
+        self.sessions.borrow().iter().map(RexSession::name).collect()
     }
 
-    /// The label of the session Rex shows.
+    /// The name of the session Rex shows, `label@host` on a host.
     pub(crate) fn selected(&self) -> Option<String> {
         let selected = self.selected.borrow();
-        self.sessions.borrow().iter().find(|s| Some(&s.session_id) == selected.as_ref()).map(|s| s.label.clone())
+        self.sessions.borrow().iter().find(|s| Some(&s.session_id) == selected.as_ref()).map(RexSession::name)
     }
 
     /// How many times a pane was captured.
@@ -44,6 +57,22 @@ impl FakeRex {
     /// What creating session `name` ran.
     pub(crate) fn created(&self, name: &str) -> Option<NewSession> {
         self.created.borrow().iter().find(|plan| plan.name == name).cloned()
+    }
+
+    fn with(self, host: Option<Host>, labels: &[&str]) -> Self {
+        for label in labels {
+            self.push(host.clone(), label);
+        }
+        self
+    }
+
+    fn push(&self, host: Option<Host>, label: &str) -> SessionId {
+        let mut sessions = self.sessions.borrow_mut();
+        let mut session = RexSession::new(&format!("s{}", sessions.len() + 1), label);
+        session.session_id = session.session_id.on(host);
+        let id = session.session_id.clone();
+        sessions.push(session);
+        id
     }
 
     fn call(&self, method: &'static str) -> Result<(), RexError> {
@@ -58,21 +87,26 @@ impl FakeRex {
 
 impl Rex for FakeRex {
     fn sessions(&self) -> Result<Vec<RexSession>, RexError> {
-        Ok(self.sessions.borrow().clone())
+        let sessions = self.sessions.borrow();
+        let unlisted = |s: &&RexSession| self.unlisted.is_some() && s.session_id.host() == self.unlisted.as_ref();
+        Ok(sessions.iter().filter(|s| !unlisted(s)).cloned().collect())
     }
 
     fn current_session(&self) -> Option<SessionId> {
         None
     }
 
+    fn find(&self, host: &Host, label: &str) -> Result<Option<SessionId>, RexError> {
+        self.call("target.resolve")?;
+        let sessions = self.sessions.borrow();
+        let found = sessions.iter().find(|s| s.session_id.host() == Some(host) && s.label == label);
+        Ok(found.map(|s| s.session_id.clone()))
+    }
+
     fn create(&self, plan: &NewSession) -> Result<SessionId, RexError> {
         self.call("session.create")?;
-        let mut sessions = self.sessions.borrow_mut();
-        let session = RexSession::new(&format!("s{}", sessions.len() + 1), &plan.name);
-        let id = session.session_id.clone();
-        sessions.push(session);
         self.created.borrow_mut().push(plan.clone());
-        Ok(id)
+        Ok(self.push(plan.host.clone(), &plan.name))
     }
 
     fn capture(&self, session: &SessionId, _block: Option<&BlockId>) -> Result<Option<String>, RexError> {

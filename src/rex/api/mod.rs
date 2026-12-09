@@ -1,6 +1,7 @@
 //! The Rex control API methods resh calls; each input type names its method and output.
 
 pub(crate) mod client;
+pub(crate) mod hosts;
 pub(crate) mod session;
 pub(crate) mod target;
 pub(crate) mod terminal;

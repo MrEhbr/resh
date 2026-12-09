@@ -23,7 +23,7 @@ pub use self::{
     sort_order::{SortGroup, SortOrder, SortSource},
     template::Template,
 };
-use crate::ext::PathExt;
+use crate::{ext::PathExt, rex::Host};
 
 /// Trailing path components in the name of a directory session, unless configured.
 const DEFAULT_DIR_LENGTH: NonZeroUsize = NonZeroUsize::new(2).expect("2 is non-zero");
@@ -91,16 +91,12 @@ impl Config {
         let mut config: Self =
             toml_edit::de::from_str(&text).with_context(|| format!("Failed to parse {}", file.display()))?;
 
-        for session in &mut config.sessions {
+        for session in config.sessions.iter_mut().filter(|s| s.host.is_none()) {
             session.path = session.path.expand_home();
         }
         for dir in config.include.iter_mut().chain(&mut config.exclude) {
             *dir = dir.expand_home();
         }
-        for window in config.windows.values_mut() {
-            window.path = window.path.as_deref().map(Path::expand_home);
-        }
-
         config.validate()?;
         Ok(config)
     }
@@ -109,7 +105,9 @@ impl Config {
     /// fails when its name or directory is configured or one of its windows is undefined.
     pub fn add_session(&self, file: &Path, session: &SessionConfig) -> Result<()> {
         ensure!(!session.name.trim().is_empty(), "the session name is empty");
-        if let Some(existing) = self.sessions.iter().find(|s| s.name == session.name || s.path == session.path) {
+        if let Some(existing) =
+            self.sessions.iter().find(|s| s.host == session.host && (s.name == session.name || s.path == session.path))
+        {
             bail!("`{}` is already configured for {}", existing.name, existing.path.contract_home());
         }
         if let Some(window) = session.windows.iter().find(|w| !self.windows.contains_key(*w)) {
@@ -135,9 +133,14 @@ impl Config {
         let mut names = HashSet::new();
         for session in &self.sessions {
             ensure!(!session.name.trim().is_empty(), "a session has an empty name");
-            ensure!(names.insert(&session.name), "two sessions are named `{}`", session.name);
             ensure!(
-                session.path.is_absolute(),
+                session.host.as_ref().is_none_or(|host| !host.as_str().trim().is_empty()),
+                "session `{}` has an empty host",
+                session.name
+            );
+            ensure!(names.insert(session.qualified_name()), "two sessions are named `{}`", session.qualified_name());
+            ensure!(
+                session.path.expand_home().is_absolute(),
                 "`{}` is not absolute; start it with `/` or `~`",
                 session.path.display()
             );
@@ -154,7 +157,7 @@ impl Config {
         }
         let windows = self.windows.values().filter_map(|w| w.path.as_deref());
         for path in windows.chain(self.include.iter().chain(&self.exclude).map(PathBuf::as_path)) {
-            ensure!(path.is_absolute(), "`{}` is not absolute; start it with `/` or `~`", path.display());
+            ensure!(path.expand_home().is_absolute(), "`{}` is not absolute; start it with `/` or `~`", path.display());
         }
         Ok(())
     }
@@ -184,8 +187,11 @@ pub struct SessionDefaults {
 pub struct SessionConfig {
     /// Shown in the picker and given to the Rex session.
     pub name: String,
-    /// The session's directory; `~` is the home directory.
+    /// The session's directory; `~` is the home directory, on `host` when set.
     pub path: PathBuf,
+    /// A label from `rex hosts` to run the session on; this machine when unset.
+    #[schemars(with = "Option<String>")]
+    pub host: Option<Host>,
     /// Overrides `defaults.command`; blank runs nothing.
     pub command: Option<Template>,
     /// Overrides `defaults.preview`; blank shows a directory listing.
@@ -195,12 +201,25 @@ pub struct SessionConfig {
     pub windows: Vec<String>,
 }
 
+impl SessionConfig {
+    /// The name, as `name@host` on a host.
+    pub fn qualified_name(&self) -> String {
+        match &self.host {
+            Some(host) => host.qualify(&self.name),
+            None => self.name.clone(),
+        }
+    }
+}
+
 /// A `[[session]]` table; the path starts with `~` when under the home directory.
 impl From<&SessionConfig> for Table {
     fn from(session: &SessionConfig) -> Self {
         let mut table = Table::new();
         table["name"] = value(session.name.as_str());
         table["path"] = value(session.path.contract_home());
+        if let Some(host) = &session.host {
+            table["host"] = value(host.as_str());
+        }
         for (key, template) in [("command", &session.command), ("preview", &session.preview)] {
             if let Some(template) = template {
                 table[key] = value(template.to_string());
@@ -235,7 +254,7 @@ pub struct WildcardConfig {
 pub struct WindowConfig {
     /// Typed into the tab.
     pub command: Option<Template>,
-    /// Defaults to the session's path.
+    /// Defaults to the session's path; `~` is the home directory of the session's machine.
     pub path: Option<PathBuf>,
 }
 
@@ -294,6 +313,20 @@ mod tests {
         assert_eq!(config.exclude, [home.join("Library")]);
     }
 
+    #[test]
+    fn host_session_and_window_paths_stay_as_written() {
+        let config = Config::from_text(
+            "[[session]]\nname = \"a\"\npath = \"~/a\"\n\n[[session]]\nname = \"a\"\nhost = \"box\"\npath = \
+             \"~/a\"\n\n[windows.git]\npath = \"~\"\n",
+        )
+        .unwrap();
+
+        let home = std::env::home_dir().unwrap();
+        let paths: Vec<_> = config.sessions.iter().map(|s| s.path.clone()).collect();
+        assert_eq!(paths, [home.join("a"), "~/a".into()]);
+        assert_eq!(config.windows["git"].path, Some("~".into()));
+    }
+
     #[rstest]
     #[case::undefined_window(
         "[[session]]\nname = \"a\"\npath = \"/a\"\nwindows = [\"git\"]\n",
@@ -305,6 +338,15 @@ mod tests {
         "[[session]]\nname = \"a\"\npath = \"/a\"\n\n[[session]]\nname = \"a\"\npath = \"/b\"\n",
         "two sessions are named `a`"
     )]
+    #[case::duplicate_name_on_a_host(
+        "[[session]]\nname = \"a\"\nhost = \"box\"\npath = \"/a\"\n\n[[session]]\nname = \"a\"\nhost = \"box\"\npath = \"/b\"\n",
+        "two sessions are named `a@box`"
+    )]
+    #[case::local_name_taken_by_a_host_session(
+        "[[session]]\nname = \"a@box\"\npath = \"/a\"\n\n[[session]]\nname = \"a\"\nhost = \"box\"\npath = \"/b\"\n",
+        "two sessions are named `a@box`"
+    )]
+    #[case::empty_host("[[session]]\nname = \"a\"\nhost = \" \"\npath = \"/a\"\n", "session `a` has an empty host")]
     #[case::relative_session_path("[[session]]\nname = \"a\"\npath = \"src/a\"\n", "`src/a` is not absolute")]
     #[case::relative_window_path("[windows.git]\npath = \"repo\"\n", "`repo` is not absolute")]
     #[case::relative_include("include = [\"Projects\"]\n", "`Projects` is not absolute")]

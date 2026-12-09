@@ -44,9 +44,9 @@ impl Sessions {
         Ok(sessions)
     }
 
-    /// One per session: configured sessions join running ones of the same name, and each
-    /// directory without a session joins a running session named after it that has no directory, or
-    /// becomes a zoxide spec under its shortest free name.
+    /// One per session: configured sessions join running ones of the same name on the same machine,
+    /// and each directory without a session joins a local running session named after it that has no
+    /// directory, or becomes a zoxide spec under its shortest free name.
     pub fn merge(config: &Config, running: Vec<RexSession>, current: Option<&SessionId>, dirs: Vec<PathBuf>) -> Self {
         let mut sessions = Self {
             entries: Vec::new(),
@@ -57,23 +57,26 @@ impl Sessions {
         };
         for s in running {
             sessions.push(Session::Running(Running {
-                name: if s.label.is_empty() { s.session_id.to_string() } else { s.label },
+                name: s.name(),
                 current: current == Some(&s.session_id),
+                dir: s.session_id.host().and_then(|_| s.dir()),
                 id: s.session_id,
-                dir: None,
                 source: Source::Rex,
                 status: s.records.into_iter().min_by_key(|r| r.state),
             }));
         }
 
         for spec in &config.sessions {
-            match sessions.names.get(&spec.name).map(|&i| &mut sessions.entries[i]) {
-                Some(Session::Running(running)) => {
+            let name = spec.qualified_name();
+            match sessions.names.get(&name).map(|&i| &mut sessions.entries[i]) {
+                Some(Session::Running(running)) if running.id.host() == spec.host.as_ref() => {
                     running.dir = Some(spec.path.clone());
                     running.source = Source::Config;
                 },
                 Some(Session::Spec(_)) => {},
-                None => sessions.push(Session::Spec(Spec::configured(spec, &config.defaults))),
+                Some(Session::Running(_)) | None => {
+                    sessions.push(Session::Spec(Spec::configured(spec, &config.defaults)))
+                },
             }
         }
 
@@ -118,13 +121,16 @@ impl Sessions {
         self.names.get(name).map(|&i| &self.entries[i])
     }
 
-    /// Switches Rex to `session`, creating it first when it is a spec, and records a zoxide visit
-    /// to its directory.
+    /// Switches Rex to `session`, creating it first when it is a spec not already running on its host,
+    /// and records a zoxide visit to its directory.
     #[instrument(name = "session.open", skip_all, fields(session = session.name(), id = Empty))]
     pub fn open(config: &Config, session: &Session) -> Result<()> {
         let id = match session {
             Session::Running(running) => running.id.clone(),
-            Session::Spec(spec) => rex::create(&spec.new_session(&config.windows)?)?,
+            Session::Spec(spec) => match spec.host.as_ref().map(|host| rex::find(host, &spec.label)).transpose()? {
+                Some(Some(id)) => id,
+                _ => rex::create(&spec.new_session(&config.windows)?)?,
+            },
         };
         Span::current().record("id", tracing::field::display(&id));
         rex::select(&id).context("Failed to switch session")?;
@@ -134,8 +140,8 @@ impl Sessions {
         Ok(())
     }
 
-    /// The session in `dir`, else a running session named after it that has no directory, else a
-    /// new spec under its shortest free name.
+    /// The session in `dir`, else a local running session named after it that has no directory, else
+    /// a new spec under its shortest free name.
     pub fn for_dir(&self, dir: PathBuf) -> Session {
         if let Some(entry) = self.entries.iter().find(|e| e.dir() == Some(&dir)) {
             return entry.clone();
@@ -165,7 +171,7 @@ impl Sessions {
             .short_names(dir_length)
             .iter()
             .filter_map(|name| self.names.get(name).copied())
-            .find(|&i| self.entries[i].running().is_some_and(|r| r.dir.is_none()));
+            .find(|&i| self.entries[i].running().is_some_and(|r| r.dir.is_none() && r.id.host().is_none()));
         match session {
             Some(i) => Place::Session(i),
             None => Place::New(dir.free_name(dir_length, |name| self.names.contains_key(name))),
@@ -231,6 +237,46 @@ mod tests {
             ]
         );
         assert!(sessions.entries().last().unwrap().is_current());
+    }
+
+    #[test]
+    fn host_sessions_are_named_label_at_host_and_join_their_configured_session() {
+        let running = vec![
+            RexSession::new("s1", "api"),
+            RexSession::new("s2", "api").on("box"),
+            RexSession::new("s3", "").on("box"),
+        ];
+        let config = Config::from_text(
+            "[[session]]\nname = \"api\"\npath = \"/api\"\n\n[[session]]\nname = \"api\"\nhost = \"box\"\npath = \
+             \"/api\"\n\n[[session]]\nname = \"web\"\nhost = \"box\"\npath = \"/web\"\n",
+        )
+        .unwrap();
+
+        let sessions = Sessions::merge(&config, running, None, vec!["/web".into()]);
+
+        assert_eq!(
+            summary(&sessions),
+            ["api config s1 /api", "api@box config s2 -", "s3@box rex s3 -", "web@box config - -", "web zoxide - /web"]
+        );
+    }
+
+    #[test]
+    fn a_local_session_named_like_a_host_session_does_not_join_its_config() {
+        let config = Config::from_text("[[session]]\nname = \"api\"\nhost = \"box\"\npath = \"~/api\"\n").unwrap();
+
+        let sessions = Sessions::merge(&config, vec![RexSession::new("s1", "api@box")], None, vec![]);
+
+        assert_eq!(summary(&sessions), ["api@box rex s1 -", "api@box config - -"]);
+    }
+
+    #[test]
+    fn a_directory_named_like_a_host_session_does_not_join_it() {
+        let config = Config { dir_length: NonZeroUsize::MIN, ..config(&[]) };
+        let running = vec![RexSession::new("s1", "api").on("box")];
+
+        let sessions = Sessions::merge(&config, running, None, vec!["/x/api@box".into()]);
+
+        assert_eq!(summary(&sessions), ["api@box rex s1 -", "x/api@box zoxide - /x/api@box"]);
     }
 
     #[test]

@@ -55,6 +55,15 @@ mod tests {
         assert_eq!(zoxide.ranked_dirs(), [Path::new("/x/other")]);
     }
 
+    #[test]
+    fn kill_ends_only_the_session_on_the_named_host() {
+        let rex = rex::set_client(FakeRex::running(&["api"]).on_host("box", &["api"]));
+
+        kill("api@box").unwrap();
+
+        assert_eq!(rex.labels(), ["api"]);
+    }
+
     #[rstest::rstest]
     #[case::a_configured_session_not_running("notes", "`notes` isn't running")]
     #[case::an_unknown_name("nope", "No session named `nope`")]

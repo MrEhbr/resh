@@ -16,8 +16,9 @@ use tracing::instrument;
 pub use self::sessions::Sessions;
 use crate::{
     config::{SessionConfig, SessionDefaults, SortSource, Template, WildcardConfig, WindowConfig},
+    ext::PathExt,
     preview::Preview,
-    rex::{self, NewSession, NewWindow, ProgramState, ProgramStatus, SessionId},
+    rex::{self, Host, NewSession, NewWindow, ProgramState, ProgramStatus, SessionId},
     zoxide,
 };
 
@@ -35,10 +36,24 @@ impl Session {
         }
     }
 
-    pub fn dir(&self) -> Option<&Path> {
+    /// Its directory on the machine it runs on, written with `~` on a host.
+    pub fn path(&self) -> Option<&Path> {
         match self {
             Session::Running(r) => r.dir.as_deref(),
             Session::Spec(s) => Some(&s.dir),
+        }
+    }
+
+    /// Its directory on this machine; `None` for a session on a host.
+    pub fn dir(&self) -> Option<&Path> {
+        self.path().filter(|_| self.host().is_none())
+    }
+
+    /// The host it runs on; `None` for this machine.
+    pub fn host(&self) -> Option<&Host> {
+        match self {
+            Session::Running(r) => r.id.host(),
+            Session::Spec(s) => s.host.as_ref(),
         }
     }
 
@@ -111,11 +126,11 @@ impl Discard {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Running {
     pub id: SessionId,
-    /// The Rex label, or the id when unlabelled.
+    /// The Rex label, or the id when unlabelled, as `label@host` on a host.
     pub name: String,
     /// Holds resh's own pane.
     pub current: bool,
-    /// From the `[[session]]` or directory matched to it.
+    /// From the `[[session]]` or directory matched to it; on a host, else where its focused pane is.
     pub dir: Option<PathBuf>,
     pub source: Source,
     /// The most urgent record its programs reported.
@@ -131,8 +146,13 @@ impl Running {
 /// A session resh starts in `dir`; its templates are its own, else the defaults.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spec {
+    /// The label, as `label@host` on a host.
     pub name: String,
+    /// What Rex labels it and `{name}` renders to.
+    label: String,
+    /// On `host` when set, else on this machine.
     pub dir: PathBuf,
+    pub host: Option<Host>,
     pub source: Source,
     command: Option<Template>,
     preview: Option<Template>,
@@ -154,8 +174,10 @@ impl Spec {
             command: wildcard.and_then(|w| w.command.clone()).or_else(|| defaults.command.clone()),
             preview: wildcard.and_then(|w| w.preview.clone()).or_else(|| defaults.preview.clone()),
             windows: wildcard.map(|w| w.windows.clone()).unwrap_or_default(),
+            label: name.clone(),
             name,
             dir,
+            host: None,
             source,
         }
     }
@@ -163,8 +185,10 @@ impl Spec {
     /// A `[[session]]`, its templates falling back to `defaults`.
     pub fn configured(session: &SessionConfig, defaults: &SessionDefaults) -> Self {
         Self {
-            name: session.name.clone(),
+            name: session.qualified_name(),
+            label: session.name.clone(),
             dir: session.path.clone(),
+            host: session.host.clone(),
             source: Source::Config,
             command: session.command.clone().or_else(|| defaults.command.clone()),
             preview: session.preview.clone().or_else(|| defaults.preview.clone()),
@@ -185,21 +209,29 @@ impl Spec {
             .iter()
             .map(|label| {
                 let window = windows.get(label).with_context(|| format!("No [windows.{label}]"))?;
-                let cwd = window.path.clone().unwrap_or_else(|| self.dir.clone());
-                let command = window.command.as_ref().filter(|t| !t.is_blank()).map(|t| t.render(&cwd, &self.name));
+                let cwd = match &window.path {
+                    Some(path) if self.host.is_none() => path.expand_home(),
+                    Some(path) => path.clone(),
+                    None => self.dir.clone(),
+                };
+                let command = window.command.as_ref().filter(|t| !t.is_blank()).map(|t| t.render(&cwd, &self.label));
                 Ok(NewWindow { label: label.clone(), path: cwd, command })
             })
             .collect::<Result<_>>()?;
 
         Ok(NewSession {
+            host: self.host.clone(),
             command: self.render(self.command.as_ref()),
-            name: self.name.clone(),
+            name: self.label.clone(),
             path: self.dir.clone(),
             windows,
         })
     }
 
     fn preview(&self) -> Preview {
+        if let Some(host) = &self.host {
+            return Preview::Remote { host: host.clone(), dir: self.dir.clone() };
+        }
         match self.render(self.preview.as_ref()) {
             Some(command) => Preview::Command { command, cwd: self.dir.clone() },
             None => Preview::Folder(self.dir.clone()),
@@ -207,7 +239,7 @@ impl Spec {
     }
 
     fn render(&self, template: Option<&Template>) -> Option<String> {
-        template.filter(|t| !t.is_blank()).map(|t| t.render(&self.dir, &self.name))
+        template.filter(|t| !t.is_blank()).map(|t| t.render(&self.dir, &self.label))
     }
 }
 
@@ -293,6 +325,7 @@ mod tests {
         let session = SessionConfig {
             name: "app".into(),
             path: "/src/app".into(),
+            host: None,
             command: command.map(Template::new),
             preview: preview.map(Template::new),
             windows: windows.iter().map(|w| w.to_string()).collect(),
@@ -326,6 +359,7 @@ mod tests {
         assert_eq!(
             new,
             NewSession {
+                host: None,
                 name: "app".into(),
                 path: "/src/app".into(),
                 command: Some("nvim /src/app".into()),
@@ -401,6 +435,39 @@ mod tests {
         assert_eq!(new.command.as_deref(), Some(command));
         assert_eq!(new.windows.iter().map(|w| w.label.as_str()).collect::<Vec<_>>(), labels);
         assert_eq!(spec.preview(), Preview::Command { command: preview.into(), cwd: dir.into() });
+    }
+
+    #[test]
+    fn a_host_spec_has_no_local_directory_and_previews_where_it_starts() {
+        let session = SessionConfig {
+            name: "api".into(),
+            path: "~/api".into(),
+            host: Some(Host::new("box")),
+            preview: Some(Template::new("ls")),
+            ..SessionConfig::default()
+        };
+        let session = Session::Spec(Spec::configured(&session, &defaults()));
+
+        assert_eq!((session.name(), session.dir(), session.host()), ("api@box", None, Some(&Host::new("box"))));
+        assert_eq!(session.preview(), Preview::Remote { host: Host::new("box"), dir: "~/api".into() });
+    }
+
+    #[rstest]
+    #[case::here_expands_home(None, std::env::home_dir().unwrap().join("w"))]
+    #[case::on_a_host_stays_as_written(Some("box"), "~/w".into())]
+    fn a_window_path_under_home_is_the_sessions_machines(#[case] host: Option<&str>, #[case] expected: PathBuf) {
+        let session = SessionConfig {
+            name: "app".into(),
+            path: "/src/app".into(),
+            host: host.map(Host::new),
+            windows: vec!["w".into()],
+            ..SessionConfig::default()
+        };
+        let windows = BTreeMap::from([("w".into(), WindowConfig { command: None, path: Some("~/w".into()) })]);
+
+        let new = Spec::configured(&session, &defaults()).new_session(&windows).unwrap();
+
+        assert_eq!(new.windows[0].path, expected);
     }
 
     #[rstest]

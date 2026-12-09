@@ -32,6 +32,13 @@ command = "nvim resh.toml"
 preview = "bat --color=always {path}/resh.toml"
 windows = ["git"]
 
+# Runs on a host from `rex hosts`; its path is on that host, and `~` is the home there.
+# Listed as `name@host`.
+# [[session]]
+# name = "api"
+# host = "devbox"
+# path = "~/src/api"
+
 # Directories without a [[session]] matching `pattern` take these instead of [defaults],
 # field by field. `*` matches within one folder, `**` at any depth; the first match wins.
 # [[wildcard]]
@@ -41,4 +48,4 @@ windows = ["git"]
 
 [windows.git]
 command = "lazygit"
-# path defaults to the session's path
+# path defaults to the session's path; `~` is the home on the session's machine

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use super::{Method, lua_list, terminal::ProgramStatus};
-use crate::rex::ids::{BlockId, SessionId, WindowId};
+use crate::rex::ids::{BlockId, Host, SessionId, WindowId};
 
 /// The output of `sessions.lua`.
 #[derive(Debug, Deserialize)]
@@ -22,23 +22,57 @@ pub struct RexSession {
     /// The program status records of the session's terminals.
     #[serde(default, deserialize_with = "lua_list")]
     pub records: Vec<ProgramStatus>,
+    /// The working directory of the focused pane's foreground process.
+    #[serde(default)]
+    pub cwd: Option<PathBuf>,
+    /// The home directory of the machine it runs on.
+    #[serde(default)]
+    pub home: Option<PathBuf>,
+}
+
+impl RexSession {
+    /// The label, else the ID, as `label@host` on a host.
+    pub fn name(&self) -> String {
+        let label = if self.label.is_empty() { self.session_id.to_string() } else { self.label.clone() };
+        match self.session_id.host() {
+            Some(host) => host.qualify(&label),
+            None => label,
+        }
+    }
+
+    /// [`RexSession::cwd`] with its [`RexSession::home`] written as `~`.
+    pub fn dir(&self) -> Option<PathBuf> {
+        let cwd = self.cwd.as_deref()?;
+        Some(match self.home.as_deref().and_then(|home| cwd.strip_prefix(home).ok()) {
+            Some(rest) if rest.as_os_str().is_empty() => "~".into(),
+            Some(rest) => Path::new("~").join(rest),
+            None => cwd.to_path_buf(),
+        })
+    }
 }
 
 #[cfg(test)]
 impl RexSession {
     pub(crate) fn new(id: &str, label: &str) -> Self {
-        Self { session_id: SessionId::new(id), label: label.into(), records: Vec::new() }
+        Self { session_id: SessionId::new(id), label: label.into(), records: Vec::new(), cwd: None, home: None }
     }
 
     /// This session with one bare record per state.
     pub(crate) fn with_states(self, states: &[super::terminal::ProgramState]) -> Self {
         Self { records: states.iter().map(|&s| ProgramStatus::new(s)).collect(), ..self }
     }
+
+    /// This session on `host`'s server.
+    pub(crate) fn on(self, host: &str) -> Self {
+        Self { session_id: self.session_id.on(Some(Host::new(host))), ..self }
+    }
 }
 
 /// What `rex::create` runs for a new session.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSession {
+    /// Where it runs; `None` for this machine.
+    pub host: Option<Host>,
     pub name: String,
     pub path: PathBuf,
     pub command: Option<String>,
@@ -211,6 +245,23 @@ mod tests {
         assert_eq!(list.sessions.into_iter().map(|s| s.records).collect::<Vec<_>>(), expected);
     }
 
+    #[rstest]
+    #[case::the_home(Some("/home/u"), Some("/home/u"), Some("~"))]
+    #[case::under_the_home(Some("/home/u/src/api"), Some("/home/u"), Some("~/src/api"))]
+    #[case::outside_the_home(Some("/srv/api"), Some("/home/u"), Some("/srv/api"))]
+    #[case::a_sibling_with_the_home_as_prefix(Some("/home/user"), Some("/home/u"), Some("/home/user"))]
+    #[case::home_unknown(Some("/home/u/api"), None, Some("/home/u/api"))]
+    #[case::cwd_unknown(None, Some("/home/u"), None)]
+    fn dir_writes_the_home_as_tilde(
+        #[case] cwd: Option<&str>,
+        #[case] home: Option<&str>,
+        #[case] expected: Option<&str>,
+    ) {
+        let session = RexSession { cwd: cwd.map(Into::into), home: home.map(Into::into), ..RexSession::new("s1", "a") };
+
+        assert_eq!(session.dir(), expected.map(PathBuf::from));
+    }
+
     #[test]
     fn a_non_empty_table_is_not_a_list() {
         let output = json!({"sessions": {"s1": {"session_id": "s1"}}});
@@ -220,13 +271,14 @@ mod tests {
 
     #[rstest]
     #[case::no_command(
-        NewSession { name: "a".into(), path: "/a".into(), command: None, windows: vec![] },
+        NewSession { host: None, name: "a".into(), path: "/a".into(), command: None, windows: vec![] },
         json!({"label": "a", "initial_windows": [
             {"layout": {"block": {"flavor": "com.superlogical.terminal.shell", "options": {"cwd": "/a"}}}},
         ]})
     )]
     #[case::command_and_tab(
         NewSession {
+            host: None,
             name: "a".into(),
             path: "/a".into(),
             command: Some("nvim".into()),
