@@ -43,6 +43,11 @@ pub enum Content {
 }
 
 impl Preview {
+    /// Whether this is the screen of a session on another host.
+    pub fn on_host(&self) -> bool {
+        matches!(self, Preview::Screen { session, .. } if session.host().is_some())
+    }
+
     /// Gathers the content; `width` and `height` size the preview command.
     pub fn run(&self, width: u16, height: u16) -> Result<Content> {
         match self {

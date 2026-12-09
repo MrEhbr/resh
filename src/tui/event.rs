@@ -1,62 +1,100 @@
-//! Events the picker handles, read from the terminal, host listings and host screen captures.
+//! Events the picker handles: the terminal's and a tick, read on a thread of their own, and what
+//! other threads send.
 
 use std::{
     io,
-    sync::mpsc::{Receiver, TryRecvError},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
     time::{Duration, Instant},
 };
 
 use ratatui::crossterm::event::{self as terminal, KeyEvent, KeyEventKind};
 
-use super::preview::{Captured, HostScreens};
-use crate::rex::RexSession;
+use crate::{
+    preview::{Content, Preview},
+    rex::RexSession,
+};
 
-/// Time without input before an [`Event::Tick`].
+/// Time between [`Event::Tick`]s.
 const TICK: Duration = Duration::from_secs(1);
-
-/// Time between checks for host listings and captures while some are pending.
-const BACKGROUND_POLL: Duration = Duration::from_millis(50);
 
 #[derive(Debug)]
 pub(super) enum Event {
+    /// Sent first.
+    Init,
     Key(KeyEvent),
     /// Time to redraw, capturing a running session's preview again.
     Tick,
     Resized,
+    /// Reading the terminal failed; no terminal event or tick follows.
+    Failed(io::Error),
     /// The sessions running on a host.
     Host(Vec<RexSession>),
-    /// Every host has answered or failed.
-    HostsListed,
     /// A host session's screen.
-    Captured(Captured),
+    Captured(Preview, anyhow::Result<Content>),
 }
 
-/// Waits for the next key press, resize, host listing while `hosts` is open, or capture of
-/// `screens`; returns [`Event::Tick`] after [`TICK`] without one.
-pub(super) fn read(hosts: Option<&Receiver<Vec<RexSession>>>, screens: Option<&HostScreens>) -> io::Result<Event> {
-    let deadline = Instant::now() + TICK;
-    loop {
-        match hosts.map(Receiver::try_recv) {
-            Some(Ok(sessions)) => return Ok(Event::Host(sessions)),
-            Some(Err(TryRecvError::Disconnected)) => return Ok(Event::HostsListed),
-            Some(Err(TryRecvError::Empty)) | None => {},
-        }
-        if let Some(captured) = screens.and_then(HostScreens::finished) {
-            return Ok(Event::Captured(captured));
-        }
-        let left = deadline.saturating_duration_since(Instant::now());
-        let waiting = hosts.is_some() || screens.is_some_and(HostScreens::busy);
-        let wait = if waiting { left.min(BACKGROUND_POLL) } else { left };
-        if !terminal::poll(wait)? {
-            if left <= wait {
-                return Ok(Event::Tick);
+/// The terminal's events, a tick every [`TICK`], and what is sent with [`EventHandler::sender`], in
+/// the order they arrive; reading the terminal stops when the handler is dropped.
+#[derive(Debug)]
+pub(super) struct EventHandler {
+    sender: Sender<Event>,
+    receiver: Receiver<Event>,
+    stop: Arc<AtomicBool>,
+}
+
+impl EventHandler {
+    pub(super) fn new() -> Self {
+        let (sender, receiver) = mpsc::channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        drop(sender.send(Event::Init));
+        Self::spawn_terminal_reader(sender.clone(), Arc::clone(&stop));
+        Self { sender, receiver, stop }
+    }
+
+    pub(super) fn sender(&self) -> Sender<Event> {
+        self.sender.clone()
+    }
+
+    pub(super) fn next(&self) -> Option<Event> {
+        self.receiver.recv().ok()
+    }
+
+    /// Sends key presses, resizes and ticks until `stop` is set, without reading input after it is.
+    fn spawn_terminal_reader(sender: Sender<Event>, stop: Arc<AtomicBool>) {
+        thread::spawn(move || {
+            let mut tick = Instant::now() + TICK;
+            loop {
+                let event = match terminal::poll(tick.saturating_duration_since(Instant::now())) {
+                    _ if stop.load(Ordering::Relaxed) => return,
+                    Ok(false) if Instant::now() < tick => continue,
+                    Ok(false) => {
+                        tick = Instant::now() + TICK;
+                        Event::Tick
+                    },
+                    Ok(true) => match terminal::read() {
+                        Ok(terminal::Event::Key(key)) if key.kind == KeyEventKind::Press => Event::Key(key),
+                        Ok(terminal::Event::Resize(..)) => Event::Resized,
+                        Ok(_) => continue,
+                        Err(error) => Event::Failed(error),
+                    },
+                    Err(error) => Event::Failed(error),
+                };
+                let failed = matches!(event, Event::Failed(_));
+                if sender.send(event).is_err() || failed {
+                    return;
+                }
             }
-            continue;
-        }
-        match terminal::read()? {
-            terminal::Event::Key(key) if key.kind == KeyEventKind::Press => return Ok(Event::Key(key)),
-            terminal::Event::Resize(..) => return Ok(Event::Resized),
-            _ => {},
-        }
+        });
+    }
+}
+
+impl Drop for EventHandler {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }

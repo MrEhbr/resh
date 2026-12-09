@@ -98,7 +98,7 @@ mod tests {
     use rstest::rstest;
 
     use super::*;
-    use crate::tui::fixtures::{key, press, previewing, state, state_of, text, type_text};
+    use crate::tui::fixtures::{key, press, previewing, runner, state, state_of, text, type_text};
 
     /// `state` drawn on a `width` × `height` terminal, as trimmed text rows.
     fn draw(state: &mut State, width: u16, height: u16) -> Vec<String> {
@@ -140,7 +140,7 @@ mod tests {
     #[case::wide_sits_beside_the_list(120, "│ 63 28")]
     #[case::narrow_stacks_below_the_list(80, " 78 17")]
     fn the_preview_runs_at_the_pane_size(#[case] width: u16, #[case] expected: &str) {
-        let mut state = State::new(previewing("/tmp", "echo $COLUMNS $LINES"), Scope::All);
+        let mut state = State::new(previewing("/tmp", "echo $COLUMNS $LINES"), Scope::All, runner());
 
         let rows = draw(&mut state, width, 30);
 

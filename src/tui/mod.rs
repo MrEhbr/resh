@@ -1,5 +1,6 @@
-//! Interactive session picker: `event` reads the terminal, `state` handles each event and may
-//! return an `Action`, the loop here runs the actions, and `ui` draws the state.
+//! Interactive session picker: `event` reads the terminal, `runner` makes Rex calls on other
+//! threads, both sending events; `state` handles each event and may return an `Action`, the loop
+//! here runs the actions and starts the calls, and `ui` draws the state.
 
 mod event;
 #[cfg(test)]
@@ -7,6 +8,7 @@ mod fixtures;
 
 mod list;
 mod preview;
+mod runner;
 mod state;
 mod theme;
 mod ui;
@@ -18,13 +20,14 @@ use ratatui::{buffer::Buffer, layout::Rect, widgets::Widget};
 use tracing::{debug_span, info_span, warn};
 
 use self::{
-    event::Event,
+    event::{Event, EventHandler},
     preview::{Cache, PreviewPane},
+    runner::Runner,
     state::{Action, State},
 };
 use crate::{
     config::Config,
-    rex::{self, RexSession},
+    rex::RexSession,
     session::{Discard, Scope, Session, Sessions},
 };
 
@@ -37,26 +40,18 @@ pub fn run(config: &Config, scope: Scope) -> Result<()> {
         "The picker needs a terminal; `resh list` prints the entries as text"
     );
     let mut startup = Some(info_span!("picker.startup").entered());
-    let mut state = State::new(Sessions::gather_with(config, Vec::new())?, scope);
-    state.previews = Cache::capturing_hosts();
-    let mut hosts = Some(rex::remote_sessions());
+    let sessions = Sessions::gather_with(config, Vec::new())?;
     let mut remote = Vec::new();
     let result = ratatui::try_init().context("Failed to open the terminal").and_then(|mut terminal| {
-        let mut event = Event::Resized;
-        loop {
+        let events = EventHandler::new();
+        let mut state = State::new(sessions, scope, Runner::new(events.sender()));
+        while let Some(event) = events.next() {
             let failure = match event {
                 Event::Host(listed) => {
                     remote.extend(listed);
                     reload(config, &remote, &mut state).err()
                 },
-                Event::HostsListed => {
-                    hosts = None;
-                    None
-                },
-                Event::Captured(captured) => {
-                    state.previews.captured(captured);
-                    None
-                },
+                Event::Failed(error) => return Err(error).context("Failed to read the terminal"),
                 event => match state.handle(event) {
                     None => None,
                     Some(Action::Quit) => return Ok(()),
@@ -86,9 +81,8 @@ pub fn run(config: &Config, scope: Scope) -> Result<()> {
             }
             debug_span!("picker.draw").in_scope(|| terminal.draw(|frame| ui::render(&mut state, frame)))?;
             drop(startup.take());
-            event =
-                event::read(hosts.as_ref(), state.previews.host_screens()).context("Failed to read the terminal")?;
         }
+        Ok(())
     });
     ratatui::restore();
     result
@@ -103,6 +97,12 @@ fn reload(config: &Config, remote: &[RexSession], state: &mut State) -> Result<(
 /// The picker's preview pane of `session`, drawn over `area`.
 pub fn preview(session: &Session, area: Rect) -> Buffer {
     let mut buf = Buffer::empty(area);
-    PreviewPane::new(Some(session), &mut Cache::default()).render(area, &mut buf);
+    let mut cache = Cache::default();
+    let preview = session.preview();
+    if preview.on_host() {
+        let content = preview.run(0, 0);
+        cache.store(preview, content);
+    }
+    PreviewPane::new(Some(session), &mut cache).render(area, &mut buf);
     buf
 }

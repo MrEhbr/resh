@@ -1,10 +1,13 @@
 //! The picker's state and its transitions, without I/O.
 
-use ratatui::crossterm::event::{self as terminal, KeyCode, KeyModifiers};
+use ratatui::crossterm::event::{self as terminal, KeyCode, KeyEvent, KeyModifiers};
 use tui_input::{Input, backend::crossterm::EventHandler};
 
-use super::{event::Event, list::List, preview::Cache};
-use crate::session::{Discard, Scope, Session, Sessions};
+use super::{event::Event, list::List, preview::Cache, runner::Runner};
+use crate::{
+    preview::Preview,
+    session::{Discard, Scope, Session, Sessions},
+};
 
 /// Work the picker hands to the loop.
 #[derive(Debug, PartialEq)]
@@ -25,19 +28,49 @@ pub(super) struct State {
     pub(super) status: Option<String>,
     /// What the preview pane showed, kept across draws.
     pub(super) previews: Cache,
+    runner: Runner,
 }
 
 impl State {
-    pub(super) fn new(sessions: Sessions, scope: Scope) -> Self {
+    pub(super) fn new(sessions: Sessions, scope: Scope, runner: Runner) -> Self {
         let mut list = List::new(sessions);
         list.filter(scope, "");
-        Self { scope, query: Input::default(), list, status: None, previews: Cache::default() }
+        Self { scope, query: Input::default(), list, status: None, previews: Cache::default(), runner }
     }
 
-    /// Applies `event` and returns the action a key asks for; a new scope or query lists
-    /// its matches from the top.
+    /// Applies `event` and returns the action a key asks for: lists the hosts' sessions on
+    /// [`Event::Init`], captures the selected host session's screen again on [`Event::Tick`], keeps
+    /// each [`Event::Captured`], and captures a newly selected host session's screen.
     pub(super) fn handle(&mut self, event: Event) -> Option<Action> {
-        let Event::Key(key) = event else { return None };
+        match event {
+            Event::Init => self.runner.list_hosts(),
+            Event::Tick => self.capture_selected(true),
+            Event::Captured(preview, content) => {
+                self.runner.captured(&preview);
+                self.previews.store(preview, content);
+            },
+            Event::Key(key) => {
+                let action = self.handle_key(key);
+                self.capture_selected(false);
+                return action;
+            },
+            Event::Resized | Event::Failed(_) | Event::Host(_) => {},
+        }
+        None
+    }
+
+    /// Captures the selected session's screen when it is on a host and, unless `again`, none is
+    /// stored for it.
+    fn capture_selected(&mut self, again: bool) {
+        let wanted = |preview: &Preview| preview.on_host() && (again || self.previews.lacks(preview));
+        if let Some(preview) = self.list.selected().map(Session::preview).filter(wanted) {
+            self.runner.capture(preview);
+        }
+    }
+
+    /// Applies a key and returns the action it asks for; a new scope or query lists its matches
+    /// from the top.
+    fn handle_key(&mut self, key: KeyEvent) -> Option<Action> {
         self.status = None;
         let (scope, query) = (self.scope, self.query.value().to_owned());
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
@@ -73,7 +106,8 @@ impl State {
         self.list.selected()?.discard()
     }
 
-    /// Replaces the sessions, keeping the selected one highlighted when it is still listed.
+    /// Replaces the sessions, keeping the selected one highlighted when it is still listed, and
+    /// captures the screen of a newly selected host session.
     pub(super) fn reload(&mut self, sessions: Sessions) {
         let selected = self.list.selected().map(Session::key);
         self.list.sessions = sessions;
@@ -81,19 +115,22 @@ impl State {
         if let Some(key) = selected {
             self.list.select(&key);
         }
+        self.capture_selected(false);
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::{sync::mpsc, time::Duration};
+
     use rstest::rstest;
 
     use super::*;
     use crate::{
         config::Config,
-        rex::SessionId,
+        rex::{RexSession, SessionId},
         session::SessionKey,
-        tui::fixtures::{ctrl, key, press, sessions, state, type_text},
+        tui::fixtures::{ctrl, key, press, runner, sessions, sessions_of, state, type_text},
     };
 
     fn names(state: &State) -> Vec<&str> {
@@ -119,8 +156,26 @@ mod tests {
     }
 
     #[test]
+    fn a_selected_host_session_is_captured_once_until_a_tick_captures_it_again() {
+        let (sender, events) = mpsc::channel();
+        let host_session = sessions_of(vec![RexSession::new("s1", "api").on("box")], None, vec![]);
+        let mut state = State::new(host_session, Scope::All, Runner::new(sender));
+        let next = |wait| events.recv_timeout(Duration::from_millis(wait)).ok();
+
+        state.handle(key(KeyCode::Down));
+        let first = next(1000).unwrap();
+        state.handle(first);
+        state.handle(key(KeyCode::Down));
+        let after_a_key = next(100);
+        state.handle(Event::Tick);
+        let after_a_tick = next(1000);
+
+        assert!(after_a_key.is_none());
+        assert!(matches!(after_a_tick, Some(Event::Captured(_, Ok(_)))));
+    }
+    #[test]
     fn the_picker_opens_on_its_scope_and_cycles_from_there() {
-        let mut state = State::new(sessions(), Scope::Config);
+        let mut state = State::new(sessions(), Scope::Config, runner());
         assert_eq!(names(&state), ["notes"]);
 
         press(&mut state, KeyCode::Tab, 1);
