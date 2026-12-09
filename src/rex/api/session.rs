@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
 
 use super::{Method, lua_list, terminal::ProgramStatus};
-use crate::rex::ids::{BlockId, Host, SessionId, WindowId};
+use crate::rex::ids::{Host, SessionId, WindowId};
 
 /// The output of `sessions.lua`.
 #[derive(Debug, Deserialize)]
@@ -177,38 +177,6 @@ impl Method for DestroySession<'_> {
     const NAME: &'static str = "session.destroy";
 }
 
-#[derive(Debug, Serialize)]
-pub(crate) struct ViewSession<'a> {
-    pub(crate) session_id: &'a SessionId,
-}
-
-impl Method for ViewSession<'_> {
-    type Output = SessionView;
-
-    const NAME: &'static str = "session.view";
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct SessionView {
-    active_window_id: Option<WindowId>,
-    #[serde(default)]
-    windows: Vec<WindowView>,
-}
-
-impl SessionView {
-    /// The focused block of the active window.
-    pub(crate) fn focused_block(&self) -> Option<&BlockId> {
-        let active = self.active_window_id.as_ref()?;
-        self.windows.iter().find(|w| w.window_id == *active)?.focused_block_id.as_ref()
-    }
-}
-
-#[derive(Debug, Deserialize)]
-struct WindowView {
-    window_id: WindowId,
-    focused_block_id: Option<BlockId>,
-}
-
 #[cfg(test)]
 mod tests {
     use rstest::rstest;
@@ -297,17 +265,5 @@ mod tests {
     )]
     fn create_input_has_the_documented_shape(#[case] plan: NewSession, #[case] expected: Value) {
         assert_eq!(serde_json::to_value(CreateSession::from(&plan)).unwrap(), expected);
-    }
-
-    #[rstest]
-    #[case::active_window(json!("w2"), Some("b2"))]
-    #[case::no_active_window(Value::Null, None)]
-    fn focused_block_is_the_active_windows(#[case] active: Value, #[case] expected: Option<&str>) {
-        let view: SessionView = parse(json!({
-            "active_window_id": active,
-            "windows": [{"window_id": "w1", "focused_block_id": "b1"}, {"window_id": "w2", "focused_block_id": "b2"}],
-        }));
-
-        assert_eq!(view.focused_block(), expected.map(|id| parse::<BlockId>(json!(id))).as_ref());
     }
 }

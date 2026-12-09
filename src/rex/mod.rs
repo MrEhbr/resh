@@ -17,7 +17,7 @@ use std::{
     thread,
 };
 
-use serde::de::DeserializeOwned;
+use serde::{Serialize, de::DeserializeOwned};
 use tracing::{info, instrument, trace, warn};
 
 use self::{
@@ -25,9 +25,9 @@ use self::{
         Method,
         client::{ListApps, SelectSession},
         hosts::{HostList, ListHosts},
-        session::{CreateSession, DestroySession, FocusWindow, SessionList, ViewSession},
+        session::{CreateSession, DestroySession, FocusWindow, SessionList},
         target::{Resolve, TargetKind},
-        terminal::{FormatVt, InBlock},
+        terminal::{Capture, Captured},
     },
     ids::ClientId,
 };
@@ -193,28 +193,11 @@ impl Rex for RexCli {
         Ok(created.session_id.on(plan.host.clone()))
     }
 
+    /// All in one `rex do`.
     fn capture(&self, session: &SessionId, block: Option<&BlockId>) -> Result<Option<String>> {
-        let host = session.host();
-        let view;
-        let block = match block {
-            Some(block) => block,
-            None => {
-                view = call(host, &ViewSession { session_id: session })?;
-                let Some(block) = view.focused_block() else { return Ok(None) };
-                block
-            },
-        };
-        let screen = call(host, &InBlock { session_id: session, block_id: block, args: FormatVt::PART })?;
-        let Some(mut read) = screen.tail() else { return Ok(Some(screen.content)) };
-        let mut text = if read.offset == screen.content.len() as u64 { screen.content } else { String::new() };
-        loop {
-            let part = call(host, &InBlock { session_id: session, block_id: block, args: &read })?;
-            text.push_str(&part.data);
-            if part.eof || part.data.is_empty() {
-                return Ok(Some(text));
-            }
-            read.offset += part.data.len() as u64;
-        }
+        let captured: Captured =
+            script(session.host(), "3s", include_str!("capture.lua"), &Capture::new(session, block))?;
+        Ok(captured.content)
     }
 
     fn kill(&self, session: &SessionId) -> Result<()> {
@@ -232,7 +215,7 @@ impl Rex for RexCli {
 /// `rex --timeout`.
 fn sessions_on(host: Option<&Host>) -> Result<Vec<RexSession>> {
     let timeout = if host.is_some() { "1s" } else { "3s" };
-    let listed = script::<SessionList>(host, timeout, include_str!("sessions.lua"))?.sessions;
+    let listed = script::<SessionList>(host, timeout, include_str!("sessions.lua"), &serde_json::json!({}))?.sessions;
     Ok(listed.into_iter().map(|s| RexSession { session_id: s.session_id.on(host.cloned()), ..s }).collect())
 }
 
@@ -255,12 +238,14 @@ fn rex(host: Option<&Host>, timeout: &str) -> Command {
     rex
 }
 
-/// What the Lua `code` returns, from `rex do` reading it on stdin with no default target block.
+/// What the Lua `code` returns for `args`, from `rex do` reading it on stdin with no default target
+/// block.
 #[instrument(level = "debug", name = "rex.do", skip_all, fields(host = host.map(Host::as_str)))]
-fn script<T: DeserializeOwned>(host: Option<&Host>, timeout: &str, code: &str) -> Result<T> {
+fn script<T: DeserializeOwned>(host: Option<&Host>, timeout: &str, code: &str, args: &impl Serialize) -> Result<T> {
     const METHOD: &str = "do";
+    let args = serde_json::to_string(args).map_err(|source| RexError::Encode { method: METHOD, source })?;
     let mut child = rex(host, timeout)
-        .args([METHOD, "-", "--json"])
+        .args([METHOD, "-", "--json", "--args", &args])
         .env_remove("REX_BLOCK")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

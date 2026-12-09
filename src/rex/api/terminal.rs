@@ -3,10 +3,9 @@
 use serde::{Deserialize, Serialize};
 use strum::Display;
 
-use super::Method;
 use crate::rex::ids::{BlockId, SessionId};
 
-/// Most bytes of terminal output read in one reply; the server's limit.
+/// Most bytes of terminal output read in one call; the server's limit.
 const MAX_PART: u64 = 960 * 1024;
 
 /// A program status record: what a program in one terminal reported with OSC 7501.
@@ -63,68 +62,28 @@ impl ProgramState {
     }
 }
 
-/// A block method's input: the block and the method's own arguments.
+/// The input of `capture.lua`.
 #[derive(Debug, Serialize)]
-pub(crate) struct InBlock<'a, A> {
-    pub(crate) session_id: &'a SessionId,
-    pub(crate) block_id: &'a BlockId,
-    pub(crate) args: A,
-}
-
-/// Escape sequences without trailing spaces.
-#[derive(Debug, Serialize)]
-pub(crate) struct FormatVt {
-    format: &'static str,
-    trim: bool,
+pub(crate) struct Capture<'a> {
+    session_id: &'a SessionId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    block_id: Option<&'a BlockId>,
     max_bytes: u64,
 }
 
-impl FormatVt {
-    pub(crate) const PART: Self = Self { format: "vt", trim: true, max_bytes: MAX_PART };
-}
-
-impl Method for InBlock<'_, FormatVt> {
-    type Output = Formatted;
-
-    const NAME: &'static str = "com.superlogical.terminal.format";
-}
-
-#[derive(Debug, Deserialize)]
-pub(crate) struct Formatted {
-    pub(crate) content: String,
-    id: Option<u64>,
-    total: Option<u64>,
-}
-
-impl Formatted {
-    /// The read of the rest of the output, at most its last [`MAX_PART`] bytes, when `content` holds
-    /// only its start.
-    pub(crate) fn tail(&self) -> Option<BlobRead> {
-        let id = self.id?;
-        let offset = self.total?.saturating_sub(MAX_PART).max(self.content.len() as u64);
-        Some(BlobRead { id, offset, max_bytes: MAX_PART })
+impl<'a> Capture<'a> {
+    /// Pane `block_id` of the session, else its focused pane.
+    pub(crate) fn new(session_id: &'a SessionId, block_id: Option<&'a BlockId>) -> Self {
+        Self { session_id, block_id, max_bytes: MAX_PART }
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub(crate) struct BlobRead {
-    id: u64,
-    pub(crate) offset: u64,
-    max_bytes: u64,
-}
-
-impl Method for InBlock<'_, &BlobRead> {
-    type Output = Blob;
-
-    const NAME: &'static str = "com.superlogical.terminal.blob_read";
-}
-
+/// The output of `capture.lua`.
 #[derive(Debug, Deserialize)]
-pub(crate) struct Blob {
-    pub(crate) data: String,
-    /// Whether `data` reaches the end of the result.
+pub(crate) struct Captured {
+    /// `None` when the session has no focused pane.
     #[serde(default)]
-    pub(crate) eof: bool,
+    pub(crate) content: Option<String>,
 }
 
 #[cfg(test)]
@@ -136,26 +95,11 @@ mod tests {
     use crate::rex::api::parse;
 
     #[rstest]
-    #[case::whole_output(json!({"content": "abc"}), None)]
-    #[case::rest_after_the_content(
-        json!({"content": "abc", "id": 7, "total": 100}),
-        Some(BlobRead { id: 7, offset: 3, max_bytes: 983_040 })
-    )]
-    #[case::last_part_of_long_output(
-        json!({"content": "abc", "id": 7, "total": 983_050}),
-        Some(BlobRead { id: 7, offset: 10, max_bytes: 983_040 })
-    )]
-    fn only_partial_output_reads_its_tail(#[case] reply: Value, #[case] expected: Option<BlobRead>) {
-        assert_eq!(parse::<Formatted>(reply).tail(), expected);
-    }
+    #[case::a_pane(Some("b1"), json!({"session_id": "s1", "block_id": "b1", "max_bytes": 983_040}))]
+    #[case::the_focused_pane(None, json!({"session_id": "s1", "max_bytes": 983_040}))]
+    fn capture_input_has_the_shape_capture_lua_reads(#[case] block: Option<&str>, #[case] expected: Value) {
+        let (session, block) = (parse(json!("s1")), block.map(|b| parse(json!(b))));
 
-    #[test]
-    fn format_input_has_the_documented_shape() {
-        let input = InBlock { session_id: &parse(json!("s1")), block_id: &parse(json!("b1")), args: FormatVt::PART };
-
-        assert_eq!(
-            serde_json::to_value(input).unwrap(),
-            json!({"session_id": "s1", "block_id": "b1", "args": {"format": "vt", "trim": true, "max_bytes": 983_040}})
-        );
+        assert_eq!(serde_json::to_value(Capture::new(&session, block.as_ref())).unwrap(), expected);
     }
 }
