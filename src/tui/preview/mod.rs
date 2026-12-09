@@ -1,12 +1,12 @@
 //! The selected session's preview under a titled rule: one widget per kind of content, run while
-//! drawing; only a pane's screen runs again on each draw.
+//! drawing; only a pane's screen runs again on each draw, and a host session's screen is captured
+//! in the background when the cache does that.
 
+mod cache;
 mod callout;
 mod folder;
 mod repo_summary;
 mod terminal;
-
-use std::collections::HashMap;
 
 use ratatui::{
     buffer::Buffer,
@@ -17,6 +17,7 @@ use ratatui::{
 };
 use tracing::{debug, field::Empty, instrument};
 
+pub(super) use self::cache::{Cache, Captured, HostScreens};
 use self::{callout::Callout, folder::FolderView, terminal::Terminal};
 use super::theme;
 use crate::{
@@ -27,7 +28,8 @@ use crate::{
 
 /// A rule titled ` name  dir ` (the directory dimmed) above the session's preview, run at the
 /// pane's inner size: a pane's screen or a command's output emulated, a directory's listing, or
-/// the failure in red; no session shows the bare rule.
+/// the failure in red; a host session's screen not yet captured shows nothing; no session shows the
+/// bare rule.
 #[derive(Debug)]
 pub(super) struct PreviewPane<'a> {
     session: Option<&'a Session>,
@@ -39,9 +41,6 @@ impl<'a> PreviewPane<'a> {
         Self { session, cache }
     }
 }
-
-/// What folder and command previews showed, by preview and pane size.
-pub(super) type Cache = HashMap<(Preview, u16, u16), anyhow::Result<Content>>;
 
 impl Widget for PreviewPane<'_> {
     #[instrument(level = "debug", name = "preview", skip_all, fields(session = self.session.map(Session::name), kind = Empty))]
@@ -68,18 +67,25 @@ impl Widget for PreviewPane<'_> {
         let run = |preview: &Preview| {
             preview.run(size.width, size.height).inspect_err(|e| debug!(error = %format!("{e:#}"), "preview failed"))
         };
+        let on_host = matches!(&preview, Preview::Screen { session, .. } if session.host().is_some());
         let mut captured = None;
-        let content = match preview {
-            Preview::Screen { .. } => captured.insert(run(&preview)),
-            preview => {
-                self.cache.entry((preview, size.width, size.height)).or_insert_with_key(|(preview, ..)| run(preview))
-            },
+        let content = match (preview, self.cache.hosts.as_mut().filter(|_| on_host)) {
+            (preview, Some(hosts)) => hosts.get(&preview),
+            (preview @ Preview::Screen { .. }, None) => Some(&*captured.insert(run(&preview))),
+            (preview, None) => Some(
+                &*self
+                    .cache
+                    .shown
+                    .entry((preview, size.width, size.height))
+                    .or_insert_with_key(|(preview, ..)| run(preview)),
+            ),
         };
         match content {
-            Ok(Content::Terminal(raw)) => Terminal::new(raw, true).render(size, buf),
-            Ok(Content::Output(raw)) => Terminal::new(raw, false).render(size, buf),
-            Ok(Content::Folder(folder)) => FolderView::new(folder).render(size, buf),
-            Err(error) => Paragraph::new(format!("{error:#}")).style(theme::ERROR).render(size, buf),
+            Some(Ok(Content::Terminal(raw))) => Terminal::new(raw, true).render(size, buf),
+            Some(Ok(Content::Output(raw))) => Terminal::new(raw, false).render(size, buf),
+            Some(Ok(Content::Folder(folder))) => FolderView::new(folder).render(size, buf),
+            Some(Err(error)) => Paragraph::new(format!("{error:#}")).style(theme::ERROR).render(size, buf),
+            None => {},
         }
     }
 }
@@ -133,6 +139,29 @@ mod tests {
         assert_eq!(rex.captures(), 2);
     }
 
+    #[test]
+    fn a_host_session_shows_its_last_screen_while_the_next_is_captured() {
+        let sessions = sessions_of(vec![RexSession::new("s1", "api").on("box")], None, vec![]);
+        let mut cache = Cache::capturing_hosts();
+
+        let before = draw(PreviewPane::new(sessions.entries().first(), &mut cache));
+        let captured = std::iter::repeat_with(|| cache.host_screens().unwrap().finished()).flatten().next().unwrap();
+        cache.captured(captured);
+        let after = draw(PreviewPane::new(sessions.entries().first(), &mut cache));
+
+        assert_eq!(before[1], "");
+        assert_eq!(after[1], " screen of s1");
+    }
+
+    #[test]
+    fn a_local_session_is_captured_while_drawing_when_hosts_are_captured_in_the_background() {
+        let rex = rex::set_client(FakeRex::running(&["base"]));
+        let sessions = sessions_of(vec![RexSession::new("s1", "base")], None, vec![]);
+
+        let rows = draw(PreviewPane::new(sessions.entries().first(), &mut Cache::capturing_hosts()));
+
+        assert_eq!((rows[1].as_str(), rex.captures()), (" screen of s1", 1));
+    }
     #[test]
     fn a_directory_shows_its_listing() {
         let dir = tempfile::tempdir().unwrap();

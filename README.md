@@ -111,6 +111,8 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
   hosts and adds each one's sessions when it answers. `resh list`, `connect`,
   `kill` and `preview` wait for all hosts, listed in parallel with a 1 second
   timeout. A host that doesn't answer is skipped and logged.
+  In the picker, a host session's preview is captured in the background: it
+  shows the last capture and updates when the next arrives.
 - A configured session that is running appears once, as running.
 - A zoxide directory inside a git repository is listed as the repository's
   root, once. Directories that already have a session aren't listed again.

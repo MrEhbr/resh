@@ -30,7 +30,7 @@ use crate::{
 
 /// Runs the picker on a terminal until a session is shown or the user quits: lists this machine's
 /// sessions and adds the hosts' when they arrive, hands each event to the state, runs its action
-/// and draws it, capturing the selected session's preview.
+/// and draws it, capturing the selected session's preview, a host session's in the background.
 pub fn run(config: &Config, scope: Scope) -> Result<()> {
     ensure!(
         io::stdin().is_terminal() && io::stdout().is_terminal(),
@@ -38,6 +38,7 @@ pub fn run(config: &Config, scope: Scope) -> Result<()> {
     );
     let mut startup = Some(info_span!("picker.startup").entered());
     let mut state = State::new(Sessions::gather_with(config, Vec::new())?, scope);
+    state.previews = Cache::capturing_hosts();
     let mut hosts = Some(rex::remote_sessions());
     let mut remote = Vec::new();
     let result = ratatui::try_init().context("Failed to open the terminal").and_then(|mut terminal| {
@@ -50,6 +51,10 @@ pub fn run(config: &Config, scope: Scope) -> Result<()> {
                 },
                 Event::HostsListed => {
                     hosts = None;
+                    None
+                },
+                Event::Captured(captured) => {
+                    state.previews.captured(captured);
                     None
                 },
                 event => match state.handle(event) {
@@ -81,7 +86,8 @@ pub fn run(config: &Config, scope: Scope) -> Result<()> {
             }
             debug_span!("picker.draw").in_scope(|| terminal.draw(|frame| ui::render(&mut state, frame)))?;
             drop(startup.take());
-            event = event::read(hosts.as_ref()).context("Failed to read the terminal")?;
+            event =
+                event::read(hosts.as_ref(), state.previews.host_screens()).context("Failed to read the terminal")?;
         }
     });
     ratatui::restore();
