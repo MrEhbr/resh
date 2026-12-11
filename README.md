@@ -61,6 +61,7 @@ resh pick --source running # open it on a tab: all, running, config or zoxide
 resh list [--format json]  # print every session with its source and status
 resh list --source running # only the sessions of one tab
 resh connect NAME          # switch to a session by name, or to a directory (its git repo's root)
+resh last                  # switch back to the session you last left through resh
 resh kill NAME             # kill a running session, or remove a zoxide directory from zoxide (like ctrl-d)
 resh preview NAME          # print the picker's preview of a session
 resh add [DIR]             # add a directory (default: here) to the config as a [[session]]
@@ -70,6 +71,11 @@ resh schema                # print the config file's JSON schema
 
 `resh add` also takes `--name`, `--command`, `--preview` and `--window LABEL`
 (repeatable). Run `resh help <command>` for details.
+
+When the picker or `connect` switches sessions, resh keeps the session it ran
+in, in `$XDG_STATE_HOME/resh/state.json`. `resh last` switches back to it and keeps
+the one it leaves, so running it again toggles between the two; bind it to a
+key to flip between sessions.
 
 ### Shell completions
 

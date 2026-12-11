@@ -13,6 +13,8 @@ pub(crate) struct FakeRex {
     sessions: RefCell<Vec<RexSession>>,
     created: RefCell<Vec<NewSession>>,
     selected: RefCell<Option<SessionId>>,
+    /// The session resh runs in.
+    current: Option<SessionId>,
     captures: Cell<usize>,
     failing: Option<&'static str>,
     /// Left out of [`Rex::sessions`], as when its listing times out.
@@ -28,6 +30,11 @@ impl FakeRex {
     /// This Rex with sessions labeled `labels` on `host`'s server too.
     pub(crate) fn on_host(self, host: &str, labels: &[&str]) -> Self {
         self.with(Some(Host::new(host)), labels)
+    }
+
+    /// This Rex with resh running in session `id`.
+    pub(crate) fn inside(self, id: &str) -> Self {
+        Self { current: Some(SessionId::new(id)), ..self }
     }
 
     /// This Rex leaving `host`'s sessions out of its listing.
@@ -103,7 +110,7 @@ impl Rex for FakeRex {
     }
 
     fn current_session(&self) -> Option<SessionId> {
-        None
+        self.current.clone()
     }
 
     fn find(&self, host: &Host, label: &str) -> Result<Option<SessionId>, RexError> {

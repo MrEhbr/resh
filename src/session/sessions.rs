@@ -5,13 +5,14 @@ use std::{
 };
 
 use anyhow::{Context, Result};
-use tracing::{Span, field::Empty, instrument};
+use tracing::{Span, field::Empty, instrument, warn};
 
 use crate::{
     config::{Config, SessionDefaults, WildcardConfig},
     ext::PathExt,
     rex::{self, RexSession, SessionId},
     session::{Running, Session, Source, Spec},
+    state::State,
     zoxide,
 };
 
@@ -133,8 +134,8 @@ impl Sessions {
         self.names.get(name).map(|&i| &self.entries[i])
     }
 
-    /// Switches Rex to `session`, creating it first when it is a spec not already running on its host,
-    /// and records a zoxide visit to its directory.
+    /// Switches Rex to `session` as [`Sessions::switch`] does, creating it first when it is a spec not
+    /// already running on its host, and records a zoxide visit to its directory.
     #[instrument(name = "session.open", skip_all, fields(session = session.name(), id = Empty))]
     pub fn open(config: &Config, session: &Session) -> Result<()> {
         let id = match session {
@@ -145,9 +146,22 @@ impl Sessions {
             },
         };
         Span::current().record("id", tracing::field::display(&id));
-        rex::select(&id).context("Failed to switch session")?;
+        Self::switch(&id)?;
         if let Some(Err(error)) = session.dir().map(zoxide::add) {
             zoxide::report(&error, "zoxide visit not recorded");
+        }
+        Ok(())
+    }
+
+    /// Shows `session` in Rex, keeping the session resh runs in as the previous one when it differs.
+    pub fn switch(session: &SessionId) -> Result<()> {
+        let current = rex::current_session();
+        rex::select(session).context("Failed to switch session")?;
+        if let Some(Err(error)) = current
+            .filter(|current| current != session)
+            .map(|current| State::update(|state| state.previous = Some(current)))
+        {
+            warn!(error = %format!("{error:#}"), "previous session not kept");
         }
         Ok(())
     }
@@ -205,7 +219,23 @@ mod tests {
     use crate::{
         config::SessionConfig,
         rex::{ProgramState, fake::FakeRex},
+        state,
     };
+
+    #[rstest]
+    #[case::another_session("b", Some("s1"))]
+    #[case::the_session_resh_runs_in("a", None)]
+    fn opening_a_session_keeps_the_one_resh_runs_in_as_previous(#[case] name: &str, #[case] kept: Option<&str>) {
+        let temp = tempfile::tempdir().unwrap();
+        state::set_dir(temp.path().to_path_buf());
+        let rex = rex::set_client(FakeRex::running(&["a", "b"]).inside("s1"));
+        let sessions = Sessions::gather(&Config::default()).unwrap();
+
+        Sessions::open(&Config::default(), sessions.named(name).unwrap()).unwrap();
+
+        assert_eq!(rex.selected().as_deref(), Some(name));
+        assert_eq!(State::load().unwrap().previous, kept.map(SessionId::new));
+    }
 
     fn config(sessions: &[(&str, &str)]) -> Config {
         let sessions = sessions
