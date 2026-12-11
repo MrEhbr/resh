@@ -3,6 +3,22 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 ---
+## [0.4.0](https://github.com/MrEhbr/resh/compare/v0.3.0..v0.4.0) - 2026-12-11
+
+### Features
+
+- **(tui)** list the session resh runs in, tagged current - ([fdf1981](https://github.com/MrEhbr/resh/commit/fdf19819a1a27d836ccf6782d822b545b018c7e0)) `+26 / -30 across 4 file(s)` - Aleksei Burmistrov
+- order running sessions by zoxide rank - ([9accad6](https://github.com/MrEhbr/resh/commit/9accad6c269cff8a4ba55fdc3a037e94ed0faa29)) `+27 / -2 across 2 file(s)` - Aleksei Burmistrov
+- switch back to the previous session with resh last - ([f04034e](https://github.com/MrEhbr/resh/commit/f04034ebba5863cc99af168e0cb393f7f3a7c5f6)) `+187 / -7 across 7 file(s)` - Aleksei Burmistrov
+
+### Statistics
+
+- 3 commit(s) contributed to the release.
+- 0 day(s) between first and last commit.
+- 3 commit(s) parsed as conventional.
+- Diff totals: +240 / -39 across 13 file change(s) (sum across commits, may double-count files touched in multiple commits).
+- 2 day(s) since the previous release.
+
 ## [0.3.0](https://github.com/MrEhbr/resh/compare/v0.2.2..v0.3.0) - 2026-12-09
 
 ### Features
