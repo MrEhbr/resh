@@ -101,6 +101,8 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
 
 - **Order:** running sessions first, then configured sessions that aren't
   running, then zoxide directories. Change it with `sort_order` in the config.
+  Running sessions are ordered by the zoxide rank of their directory; those
+  without one, such as sessions on other hosts, follow in Rex's order.
 - **Sessions that need you come first** in their group: a program that is
   blocked (such as Claude Code asking for approval), has failed, or has
   finished with a result you haven't seen. The session's icon shows which.

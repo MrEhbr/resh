@@ -113,7 +113,12 @@ impl Sessions {
         sessions.entries.sort_by_key(|e| {
             let (group, merged) = config.sort_order.group(e.into());
             let waiting = e.running().and_then(Running::state).filter(|s| s.wants_user());
-            let rank = e.dir().filter(|_| merged).and_then(|dir| ranks.get(dir)).copied().unwrap_or(usize::MAX);
+            let rank = e
+                .dir()
+                .filter(|_| merged || e.running().is_some())
+                .and_then(|dir| ranks.get(dir))
+                .copied()
+                .unwrap_or(usize::MAX);
             (group, waiting.is_none(), waiting, rank)
         });
         sessions.reindex();
@@ -239,9 +244,9 @@ mod tests {
         assert_eq!(
             summary(&sessions),
             [
-                "base rex s1 -",
                 "Projects/rag config s2 /p/rag",
                 "Work/app rex s3 /w/Work/app",
+                "base rex s1 -",
                 "notes config - /notes",
                 "Projects/new zoxide - /x/Projects/new",
             ]
@@ -328,6 +333,24 @@ mod tests {
                 ("quiet", None),
                 ("notes", None),
             ]
+        );
+    }
+
+    #[test]
+    fn running_sessions_sort_by_zoxide_rank_unranked_last() {
+        let running = vec![
+            RexSession::new("s1", "old"),
+            RexSession::new("s2", "x/new"),
+            RexSession::new("s3", "x/top"),
+            RexSession::new("s4", "x/late").with_states(&[ProgramState::Blocked]),
+        ];
+        let dirs = ["/x/top", "/x/late", "/x/new"].map(PathBuf::from).to_vec();
+
+        let sessions = Sessions::merge(&Config::default(), running, None, dirs);
+
+        assert_eq!(
+            sessions.entries().iter().map(Session::name).collect::<Vec<_>>(),
+            ["x/late", "x/top", "x/new", "old"]
         );
     }
 
