@@ -17,7 +17,7 @@ use crate::{
 
 /// Sessions in the groups of `sort_order`, by default running, then configured, then zoxide
 /// directories; in each group those waiting on the user first, most urgent first, then, in a group
-/// that merges sources, by zoxide rank; the current session last.
+/// that merges sources, by zoxide rank.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sessions {
     entries: Vec<Session>,
@@ -114,7 +114,7 @@ impl Sessions {
             let (group, merged) = config.sort_order.group(e.into());
             let waiting = e.running().and_then(Running::state).filter(|s| s.wants_user());
             let rank = e.dir().filter(|_| merged).and_then(|dir| ranks.get(dir)).copied().unwrap_or(usize::MAX);
-            (e.is_current(), group, waiting.is_none(), waiting, rank)
+            (group, waiting.is_none(), waiting, rank)
         });
         sessions.reindex();
         sessions
@@ -239,14 +239,13 @@ mod tests {
         assert_eq!(
             summary(&sessions),
             [
+                "base rex s1 -",
                 "Projects/rag config s2 /p/rag",
                 "Work/app rex s3 /w/Work/app",
                 "notes config - /notes",
                 "Projects/new zoxide - /x/Projects/new",
-                "base rex s1 -",
             ]
         );
-        assert!(sessions.entries().last().unwrap().is_current());
     }
 
     #[test]
@@ -308,14 +307,13 @@ mod tests {
         let running = vec![
             session("idle", &[Idle]),
             session("done", &[Idle, Done]),
-            session("me", &[Blocked]),
             session("working", &[Working]),
             session("blocked", &[Working, Blocked, Error]),
             session("error", &[Error]),
             session("quiet", &[]),
         ];
 
-        let sessions = Sessions::merge(&config(&[("notes", "/notes")]), running, Some(&SessionId::new("me")), vec![]);
+        let sessions = Sessions::merge(&config(&[("notes", "/notes")]), running, None, vec![]);
 
         let order: Vec<_> =
             sessions.entries().iter().map(|e| (e.name(), e.running().and_then(Running::state))).collect();
@@ -329,18 +327,17 @@ mod tests {
                 ("working", Some(Working)),
                 ("quiet", None),
                 ("notes", None),
-                ("me", Some(Blocked)),
             ]
         );
     }
 
     #[rstest]
-    #[case::default("[]", &["blocked", "idle", "a", "b", "z1", "z2", "me"])]
+    #[case::default("[]", &["blocked", "me", "idle", "a", "b", "z1", "z2"])]
     #[case::waiting_sessions_follow_their_group(r#"["config", "running"]"#, &[
-        "a", "b", "blocked", "idle", "z1", "z2", "me",
+        "a", "b", "blocked", "me", "idle", "z1", "z2",
     ])]
     #[case::merged_by_zoxide_rank_unranked_last(r#"["running", ["config", "zoxide"]]"#, &[
-        "blocked", "idle", "z1", "b", "z2", "a", "me",
+        "blocked", "me", "idle", "z1", "b", "z2", "a",
     ])]
     fn sessions_sort_in_the_groups_of_sort_order(#[case] sort_order: &str, #[case] names: &[&str]) {
         let running = vec![

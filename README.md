@@ -104,7 +104,7 @@ echo 'source <(COMPLETE=bash resh)' >> ~/.bashrc                            # ba
 - **Sessions that need you come first** in their group: a program that is
   blocked (such as Claude Code asking for approval), has failed, or has
   finished with a result you haven't seen. The session's icon shows which.
-- The session you're in isn't listed in the picker.
+- The session you're in is tagged `current`; ctrl-d kills it.
 - Sessions on other Rex hosts are listed as `name@host`, running ones with the
   running sessions, and their directory as `host:dir`: the configured path, else
   where the session's focused pane is. The picker opens without waiting for

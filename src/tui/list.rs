@@ -23,11 +23,14 @@ const ROW_PREFIX: usize = 4;
 /// Columns between the name and location columns.
 const GAP: usize = 2;
 
+/// Follows the name of the session resh runs in.
+const CURRENT_TAG: &str = " current";
+
 /// All the sessions, the ones shown, and the highlighted row; drawn as rows, or why there are none.
 /// A row shows an icon (the state when running, else the source), the name with the chars the
-/// query matched marked and its `@host` colored, and the dimmed location: the directory with `~`
-/// for home, as `host:dir` on a host, cut from the start when too long. Names take at most 3/5 of
-/// the list.
+/// query matched marked and its `@host` colored, a dimmed `current` on the session resh runs in,
+/// and the dimmed location: the directory with `~` for home, as `host:dir` on a host, cut from the
+/// start when too long. Names take at most 3/5 of the list.
 #[derive(Debug)]
 pub(super) struct List {
     pub(super) sessions: Sessions,
@@ -64,18 +67,15 @@ impl List {
         self.state.select(self.visible.len().checked_sub(1));
     }
 
-    /// Shows the entries in `scope` whose names match `query`, best match first, except the
-    /// session resh runs in; the highlight keeps its row number, or moves to the last row.
+    /// Shows the entries in `scope` whose names match `query`, best match first; the highlight
+    /// keeps its row number, or moves to the last row.
     pub(super) fn filter(&mut self, scope: Scope, query: &str) {
         let entries = self.sessions.entries();
         let names: Vec<&str> = entries.iter().map(Session::name).collect();
         self.visible = Matcher::from_query(query, &frizbee::Config::default())
             .match_list_indices(&names)
             .into_iter()
-            .filter(|m| {
-                let session = &entries[m.index as usize];
-                !session.is_current() && scope.accepts(session)
-            })
+            .filter(|m| scope.accepts(&entries[m.index as usize]))
             .collect();
         let last = self.visible.len().checked_sub(1);
         self.state.select(last.map(|last| self.state.selected().unwrap_or(0).min(last)));
@@ -99,7 +99,9 @@ impl Widget for &mut List {
         let entries = self.sessions.entries();
         let rows = || self.visible.iter().map(|m| (&entries[m.index as usize], &m.indices));
         let width = usize::from(area.width);
-        let name_width = rows().map(|(session, _)| session.name().width()).max().unwrap_or(0).min(width * 3 / 5);
+        let tag = |session: &Session| if session.is_current() { CURRENT_TAG } else { "" };
+        let titled = |session: &Session| session.name().width() + tag(session).width();
+        let name_width = rows().map(|(session, _)| titled(session)).max().unwrap_or(0).min(width * 3 / 5);
         let location_width = width.saturating_sub(ROW_PREFIX + name_width + GAP);
         let lines = rows().map(|(session, matched)| {
             let (icon, style) = match (session.running(), session.source()) {
@@ -115,6 +117,7 @@ impl Widget for &mut List {
                 _ if i >= host_start => Span::styled(grapheme, theme::HOST),
                 _ => Span::raw(grapheme),
             }));
+            spans.push(Span::styled(tag(session), theme::MUTED));
             let location = match session.host() {
                 Some(host) => {
                     Some(session.path().map_or(host.to_string(), |path| format!("{host}:{}", path.display())))
@@ -127,7 +130,7 @@ impl Widget for &mut List {
                 _ => format!("…{}", location.unicode_truncate_start(location_width - 1).0),
             });
             if let Some(location) = location.filter(|location| !location.is_empty()) {
-                spans.push(Span::raw(" ".repeat(name_width.saturating_sub(name.width()) + GAP)));
+                spans.push(Span::raw(" ".repeat(name_width.saturating_sub(titled(session)) + GAP)));
                 spans.push(Span::styled(location, theme::MUTED));
             }
             Line::from(spans)
@@ -229,15 +232,11 @@ mod tests {
     }
 
     #[test]
-    fn the_current_session_is_not_listed() {
+    fn the_current_session_is_tagged() {
         let sessions =
             sessions_of(vec![RexSession::new("me", "self"), RexSession::new("s2", "work")], Some("me"), vec![]);
-        let mut list = List::new(sessions);
 
-        list.filter(Scope::All, "");
-
-        assert_eq!(list.visible.len(), 1);
-        assert_eq!(list.selected().map(Session::name), Some("work"));
+        assert_eq!(render(sessions, "", 40), ["▌ \u{f489} self current", "  \u{f489} work"]);
     }
 
     #[rstest]

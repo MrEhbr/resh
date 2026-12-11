@@ -158,9 +158,9 @@ mod tests {
                     "path": "/work",
                     "program_state": "blocked"
                 },
+                {"name": "base", "source": "rex", "status": "current", "session_id": "s1", "path": null},
                 {"name": "api@box", "source": "rex", "status": "running", "session_id": "s3", "path": null, "host": "box"},
-                {"name": "notes", "source": "config", "status": "stopped", "path": "/notes"},
-                {"name": "base", "source": "rex", "status": "current", "session_id": "s1", "path": null}
+                {"name": "notes", "source": "config", "status": "stopped", "path": "/notes"}
             ])
         );
     }
